@@ -1,10 +1,12 @@
 /**
- * Fan-out delivery: open WebSockets first, then push when none are open.
+ * Fan-out delivery in two stages, each fed by its own queue.
  *
- * A live socket does not also get a push. Join requests and reminders still
- * push when a socket accepted the event. Recipients come from chat members,
- * the team roster, or `userIds` already on the job. A gone connection is
- * deleted. A throttled post is requeued for those users only.
+ * The topic copies every job to the socket queue, and `always` jobs (join
+ * requests, reminders, payments) to the push queue too. The socket stage posts
+ * to open WebSockets and hands `fallback` recipients it could not reach to the
+ * push stage, so a live socket does not also get a push. Recipients come from
+ * chat members, the team roster, or `userIds` already on the job. A gone
+ * connection or device is deleted. A throttled post is requeued for those users only.
  */
 
 import {
@@ -12,7 +14,6 @@ import {
   GoneException,
   PostToConnectionCommand,
 } from '@aws-sdk/client-apigatewaymanagementapi';
-import { canWithRoles, rolesFromMembership } from '@gameplan/rules';
 import { fanoutJobSchema } from '@gameplan/schemas';
 import type { FanoutJob } from '@gameplan/types';
 import {
@@ -31,10 +32,18 @@ import {
   teamPk,
   userPk,
 } from '../../lib/dynamo/index.js';
-import { enqueueFanout } from '../../lib/fanout-enqueue.js';
-import { loadRolePermissionMatrix } from '../../lib/permissions.js';
+import { readDeviceSummaries, rebuildDeviceSummary } from '../../lib/device-summary.js';
+import { fanoutPushMode } from '../../lib/fanout-enqueue.js';
+import { joinRequestApproverIds } from '../../lib/join-approvers.js';
+import {
+  FANOUT_CHUNK_SIZE,
+  FANOUT_CONCURRENCY,
+  chunked,
+  forEachWithConcurrency,
+} from './concurrency.js';
 import { sendDevicePushes } from './push-send.js';
 import { pushText, type PushContext } from './push-text.js';
+import { enqueueStage, stageConfigured, type FanoutStage } from './stage-queue.js';
 
 /** How many throttle retries may be enqueued before the queue's own retries take over. */
 const MAX_THROTTLE_ATTEMPT = 5;
@@ -42,11 +51,14 @@ const MAX_THROTTLE_ATTEMPT = 5;
 /** Result of one `PostToConnection` call. */
 type PostResult = 'delivered' | 'gone' | 'throttled' | 'failed';
 
+/** How the socket stage finished for one recipient across all their connections. */
+type SocketOutcome = 'delivered' | 'throttled' | 'unreached';
+
 /** Chat member row under `CHAT#id` / `MEMBER#userId`. */
 type ChatMemberItem = { userId: string };
 
 /** Team roster row under `TEAM#id` / `MEMBER#userId`. */
-type TeamMemberItem = { userId: string; role?: unknown; roles?: unknown };
+type TeamMemberItem = { userId: string };
 
 /** Socket connection under `USER#id` / `CONN#…`. */
 type ConnectionItem = { connectionId: string };
@@ -155,8 +167,9 @@ const isThrottled = (error: unknown): boolean => {
 /**
  * Lists recipient user ids for a fan-out job.
  *
- * A job that already carries `userIds` delivers to that list. Reminders always
- * do. Other jobs load chat members, the roster, or join-request approvers.
+ * A job that already carries `userIds` delivers to that list. Every job that
+ * always pushes does, so both stages skip the lookup for it. Other jobs load
+ * chat members or the roster.
  *
  * @param job - The delivery job.
  * @returns Distinct user ids that should receive the event.
@@ -170,20 +183,13 @@ const recipientUserIds = async (job: FanoutJob): Promise<string[]> => {
     );
     return distinctUserIds(members.map((member) => member.userId));
   }
+  // The teams area sends the approvers; this covers a job published without them.
+  if (job.type === 'join_requested') return joinRequestApproverIds(job.teamId);
   const members = await queryBySkPrefix<TeamMemberItem>(
     teamPk(job.teamId),
     TEAM_MEMBER_SK_PREFIX,
   );
-  if (job.type !== 'join_requested') {
-    return distinctUserIds(members.map((member) => member.userId));
-  }
-
-  const matrix = await loadRolePermissionMatrix(job.teamId);
-  const approvers = members.filter((member) => {
-    const roles = rolesFromMembership(member);
-    return canWithRoles(roles, matrix, 'approve_join_requests');
-  });
-  return distinctUserIds(approvers.map((member) => member.userId));
+  return distinctUserIds(members.map((member) => member.userId));
 };
 
 /** Team row fields a push names. */
@@ -339,31 +345,46 @@ const deleteGoneDevice = async (userId: string, deviceId: string): Promise<void>
 };
 
 /**
- * Enqueues one follow-up job for recipients whose posts were throttled.
+ * Enqueues one follow-up socket job for recipients whose posts were throttled.
  *
  * The follow-up carries only those user ids. Past the attempt cap, or when no
- * queue is configured, this throws so the current message stays on the queue.
+ * socket queue is configured, this throws so the current message stays on the queue.
  *
  * @param job - The job that was throttled.
  * @param userIds - Recipients to try again.
  */
 const requeueThrottled = async (job: FanoutJob, userIds: readonly string[]): Promise<void> => {
   const attempt = (job.attempt ?? 0) + 1;
-  const queueConfigured = (process.env.FANOUT_QUEUE_URL ?? '').length > 0;
-  const deliverConfigured = (process.env.FANOUT_DELIVER_URL ?? '').length > 0;
-  if (attempt > MAX_THROTTLE_ATTEMPT || (!queueConfigured && !deliverConfigured)) {
+  if (attempt > MAX_THROTTLE_ATTEMPT || !stageConfigured('socket')) {
     throw new Error('fanout_throttled');
   }
   const [first, ...rest] = distinctUserIds(userIds);
   if (first === undefined) return;
-  await enqueueFanout(
+  await enqueueStage(
+    'socket',
     { ...job, userIds: [first, ...rest], attempt },
     { delaySeconds: Math.min(60, 2 ** attempt) },
   );
 };
 
 /**
- * Publishes an offline push for one user when no socket accepted the event.
+ * Enqueues `userIds` for one stage in slices of at most {@link FANOUT_CHUNK_SIZE}.
+ *
+ * Each slice carries its own `userIds`, so it skips the roster lookup and
+ * never splits again. An empty list enqueues nothing.
+ *
+ * @param stage - The stage that should run the slices.
+ * @param job - The job to copy into each slice.
+ * @param userIds - Recipients to spread across the slices.
+ */
+const enqueueSlices = (stage: FanoutStage, job: FanoutJob, userIds: readonly string[]): Promise<void> =>
+  forEachWithConcurrency(chunked(userIds, FANOUT_CHUNK_SIZE), FANOUT_CONCURRENCY, (slice) => {
+    const [first, ...rest] = slice;
+    return first === undefined ? Promise.resolve() : enqueueStage(stage, { ...job, userIds: [first, ...rest] });
+  });
+
+/**
+ * Publishes a push for one user to their registered devices.
  *
  * @param userId - The recipient user id.
  * @param job - The original fan-out job.
@@ -393,62 +414,166 @@ const publishPush = async (
   if (text === undefined) return;
 
   const gone = await sendDevicePushes({ ...text, data: clientPayload(job), devices });
+  if (gone.length === 0) return;
   for (const device of gone) await deleteGoneDevice(userId, device.deviceId);
+  await refreshDeviceSummary(userId);
 };
 
 /**
- * Delivers one fan-out job to every recipient.
+ * Logs a summary rebuild that failed. The push itself is not affected.
  *
- * Open sockets get the WebSocket frame. Users with no live socket get a push
- * when they have registered devices. Throttled recipients are requeued on
- * their own and are not pushed in this attempt.
- *
- * @param job - The delivery job parsed from the queue or local HTTP body.
+ * @param userId - The device owner.
+ * @param error - The rejection.
  */
-export const deliverFanoutJob = async (job: FanoutJob): Promise<void> => {
-  const userIds = await recipientUserIds(job);
-  const payload = clientPayload(job);
-  const throttled: string[] = [];
-  const pushAnyway =
-    job.type === 'join_requested' ||
-    job.type === 'event_reminder' ||
-    job.type === 'dues_reminder' ||
-    job.type === 'waiver_reminder' ||
-    job.type === 'payment_received';
-  let pushContext: Promise<PushContext> | undefined;
-  const context = (): Promise<PushContext> => (pushContext ??= loadPushContext(job));
+const warnSummaryFailed = (userId: string, error: unknown): void => {
+  console.warn(
+    JSON.stringify({
+      service: 'fanout',
+      event: 'device_summary_failed',
+      userId,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  );
+};
 
-  for (const userId of userIds) {
-    const connections = await queryBySkPrefix<ConnectionItem>(
-      userPk(userId),
-      CONNECTION_SK_PREFIX,
-    );
-    let deliveredToSocket = false;
-    let retryUser = false;
-    for (const connection of connections) {
+/**
+ * Rebuilds a summary after gone devices were deleted, so the next push skips them.
+ *
+ * A failed rebuild leaves the gone device listed; the next push to it fails
+ * again and repeats the cleanup.
+ *
+ * @param userId - The device owner.
+ */
+const refreshDeviceSummary = async (userId: string): Promise<void> => {
+  try {
+    await rebuildDeviceSummary(userId);
+  } catch (error: unknown) {
+    warnSummaryFailed(userId, error);
+  }
+};
+
+/**
+ * Reads the devices of someone with no summary yet and builds theirs, so the
+ * next push finds it in the batch read. Falls back to the rows when the
+ * rebuild fails.
+ *
+ * @param userId - The recipient.
+ * @returns Their registered devices.
+ */
+const devicesWithoutSummary = async (userId: string): Promise<DeviceItem[]> => {
+  try {
+    return await rebuildDeviceSummary(userId);
+  } catch (error: unknown) {
+    warnSummaryFailed(userId, error);
+    return queryBySkPrefix<DeviceItem>(userPk(userId), DEVICE_SK_PREFIX);
+  }
+};
+
+/**
+ * Posts the event to every open connection one user has.
+ *
+ * @param userId - The recipient user id.
+ * @param payload - The client-facing event body.
+ * @returns `delivered` when any socket took it, `throttled` when none did and
+ *   one was throttled, otherwise `unreached`.
+ */
+const postToUser = async (userId: string, payload: Record<string, unknown>): Promise<SocketOutcome> => {
+  const connections = await queryBySkPrefix<ConnectionItem>(userPk(userId), CONNECTION_SK_PREFIX);
+  const results = await Promise.all(
+    connections.map(async (connection) => {
       const result = await postToConnection(connection.connectionId, payload);
-      if (result === 'delivered') deliveredToSocket = true;
       if (result === 'gone') await deleteGoneConnection(userId, connection.connectionId);
-      if (result === 'throttled') retryUser = true;
-    }
+      return result;
+    }),
+  );
 
-    if (deliveredToSocket) {
-      if (pushAnyway) {
-        const devices = await queryBySkPrefix<DeviceItem>(userPk(userId), DEVICE_SK_PREFIX);
-        await publishPush(userId, job, devices, context);
-      }
-      continue;
-    }
-    if (retryUser) {
-      throttled.push(userId);
-      continue;
-    }
+  if (results.includes('delivered')) return 'delivered';
+  if (results.includes('throttled')) return 'throttled';
+  return 'unreached';
+};
 
-    const devices = await queryBySkPrefix<DeviceItem>(userPk(userId), DEVICE_SK_PREFIX);
-    await publishPush(userId, job, devices, context);
+/**
+ * Socket stage: delivers one job to every recipient's open WebSockets.
+ *
+ * A job with more than {@link FANOUT_CHUNK_SIZE} recipients is split into
+ * socket slices so the queue runs them in parallel. A smaller job posts to its
+ * recipients with at most {@link FANOUT_CONCURRENCY} in flight.
+ *
+ * For a `fallback` job, recipients no socket reached are handed to the push
+ * stage. `always` jobs reach the push queue straight from the topic, so they
+ * are not handed off. Throttled recipients are requeued here on their own.
+ *
+ * @param job - The delivery job parsed from the socket queue or local HTTP body.
+ */
+export const deliverSocketJob = async (job: FanoutJob): Promise<void> => {
+  const userIds = await recipientUserIds(job);
+  if (userIds.length > FANOUT_CHUNK_SIZE) {
+    await enqueueSlices('socket', job, userIds);
+    return;
   }
 
+  const payload = clientPayload(job);
+  const throttled: string[] = [];
+  const unreached: string[] = [];
+  await forEachWithConcurrency(userIds, FANOUT_CONCURRENCY, async (userId) => {
+    const outcome = await postToUser(userId, payload);
+    if (outcome === 'throttled') throttled.push(userId);
+    if (outcome === 'unreached') unreached.push(userId);
+  });
+
+  // Hand off before requeueing: a requeue past the cap throws, and recipients
+  // no socket reached should still get their push.
+  if (fanoutPushMode(job) === 'fallback') await enqueueSlices('push', job, unreached);
   if (throttled.length > 0) await requeueThrottled(job, throttled);
+};
+
+/**
+ * Push stage: sends one job to every recipient's registered devices.
+ *
+ * `always` jobs arrive from the topic and push to every recipient. `fallback`
+ * jobs arrive from the socket stage carrying only the recipients it could not
+ * reach. A job over {@link FANOUT_CHUNK_SIZE} recipients is split into push slices.
+ * A slice reads every recipient's device summary in one batch; only someone
+ * with no summary yet costs a query of their own.
+ *
+ * @param job - The delivery job parsed from the push queue or local HTTP body.
+ */
+export const deliverPushJob = async (job: FanoutJob): Promise<void> => {
+  const mode = fanoutPushMode(job);
+  if (mode === 'never') return;
+  if (mode === 'fallback' && job.userIds === undefined) {
+    // Only the socket stage knows who it reached; without its list every member would be pushed.
+    console.warn(JSON.stringify({ service: 'fanout', event: 'push_without_handoff', type: job.type }));
+    return;
+  }
+
+  const userIds = await recipientUserIds(job);
+  if (userIds.length > FANOUT_CHUNK_SIZE) {
+    await enqueueSlices('push', job, userIds);
+    return;
+  }
+
+  let pushContext: Promise<PushContext> | undefined;
+  const context = (): Promise<PushContext> => (pushContext ??= loadPushContext(job));
+  const summaries = await readDeviceSummaries(userIds);
+  await forEachWithConcurrency(userIds, FANOUT_CONCURRENCY, async (userId) => {
+    const devices = summaries.get(userId) ?? (await devicesWithoutSummary(userId));
+    await publishPush(userId, job, devices, context);
+  });
+};
+
+/**
+ * Runs both stages in this process, as the topic would.
+ *
+ * The local deliver route uses this for jobs a producer posts when no topic is
+ * configured. The socket stage still hands off through {@link enqueueStage},
+ * which posts back to this process's push route.
+ *
+ * @param job - The delivery job from the local HTTP body.
+ */
+export const deliverFanoutJob = async (job: FanoutJob): Promise<void> => {
+  await deliverSocketJob(job);
+  if (fanoutPushMode(job) === 'always') await deliverPushJob(job);
 };
 
 /**

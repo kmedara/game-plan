@@ -241,6 +241,11 @@ export default function TeamAdminScreen() {
               onPress={() => router.push({ pathname: '/teams/[teamId]/payments', params: { teamId: id } })}
             />
           ) : null}
+          <Button
+            label={t('practicePlans.open')}
+            tone="secondary"
+            onPress={() => router.push({ pathname: '/teams/[teamId]/practice-plans', params: { teamId: id } })}
+          />
           {can('manage_waivers') ? (
             <Button
               label={t('waivers.title')}

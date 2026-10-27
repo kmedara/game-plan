@@ -4,19 +4,26 @@
  */
 
 import { useQuery } from '@tanstack/react-query';
+import * as DocumentPicker from 'expo-document-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 import { albumUploadProblem, type AlbumUploadProblem, type PlanLimits } from '@gameplan/rules';
 import {
+  MAX_PRACTICE_ATTACHMENT_BYTES,
+  PRACTICE_ATTACHMENT_CONTENT_TYPES,
   UPLOAD_VIDEO_TYPES,
   type AlbumItem,
   type AlbumUploadBody,
   type AlbumUploadResponse,
   type AddAlbumItemBody,
+  type AttachPracticeFileBody,
+  type PracticeAttachmentUploadBody,
+  type PracticePlan,
   type PresignDownloadQuery,
   type PresignUploadBody,
 } from '@gameplan/types';
+import { practiceFileType } from './practice-plan';
 import { downloadQuery } from './queries/media';
 import { useApp } from './state';
 
@@ -286,6 +293,118 @@ export const pickAndUploadAlbumFiles = async (
     }
   }
   return { added, failures };
+};
+
+type PracticeFileUploader = {
+  signPracticeAttachmentUpload: (
+    teamId: string,
+    body: PracticeAttachmentUploadBody,
+  ) => Promise<{ uploadUrl: string; objectKey: string }>;
+  attachPracticeFile: (teamId: string, planId: string, body: AttachPracticeFileBody) => Promise<PracticePlan>;
+};
+
+const isPracticeAttachmentType = (type: string): type is PracticeAttachmentUploadBody['contentType'] =>
+  (PRACTICE_ATTACHMENT_CONTENT_TYPES as readonly string[]).includes(type);
+
+/** A file chosen for a practice plan, before upload. */
+type PickedPracticeFile = { blob: Blob; fileName: string; contentType: string };
+
+/**
+ * Lets the website choose a PDF or an image from the computer.
+ *
+ * @returns The file, or `undefined` when the dialog is closed without one.
+ */
+const pickWebPracticeFile = (): Promise<PickedPracticeFile | undefined> =>
+  new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = PRACTICE_ATTACHMENT_CONTENT_TYPES.join(',');
+    input.onchange = () => {
+      const file = input.files?.[0];
+      resolve(file === undefined ? undefined : { blob: file, fileName: file.name, contentType: file.type });
+    };
+    input.oncancel = () => resolve(undefined);
+    input.click();
+  });
+
+/**
+ * Lets a phone choose a photo, such as a whiteboard diagram, scaled like a chat photo.
+ *
+ * @returns The file, or `undefined` when the picker is canceled.
+ */
+const pickNativePracticePhoto = async (): Promise<PickedPracticeFile | undefined> => {
+  const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'] });
+  const asset = picked.canceled ? undefined : picked.assets[0];
+  if (asset === undefined) return undefined;
+  const { uri, contentType } = await uploadableImage(asset, CONVERT_QUALITY, CHAT_PHOTO_MAX_DIMENSION);
+  const blob = await (await fetch(uri)).blob();
+  return { blob, fileName: asset.fileName ?? 'photo.jpg', contentType };
+};
+
+/**
+ * Lets a phone choose a PDF or image from Files, Drive, or another document provider.
+ *
+ * The picker copies the file into the app's cache, so `fetch` can read it on
+ * Android as well as iOS. Images go up as they are; only photos from the
+ * library are scaled.
+ *
+ * @returns The file, or `undefined` when the picker is canceled.
+ */
+const pickNativePracticeDocument = async (): Promise<PickedPracticeFile | undefined> => {
+  const picked = await DocumentPicker.getDocumentAsync({
+    type: [...PRACTICE_ATTACHMENT_CONTENT_TYPES],
+    copyToCacheDirectory: true,
+    multiple: false,
+  });
+  const asset = picked.canceled ? undefined : picked.assets[0];
+  if (asset === undefined) return undefined;
+  const blob = await (await fetch(asset.uri)).blob();
+  return { blob, fileName: asset.name, contentType: practiceFileType(asset.name, asset.mimeType) };
+};
+
+/** Where a phone picks a plan's file from. The website always opens one file dialog. */
+export type PracticeFileSource = 'document' | 'photo';
+
+/**
+ * Picks a file and attaches it to a practice plan, replacing any earlier one.
+ *
+ * @param api - Anything that can sign the upload and attach the file.
+ * @param teamId - The team.
+ * @param planId - The plan.
+ * @param source - On a phone, Files (PDFs and images) or the photo library.
+ * @returns The plan with its file, a failure reason, or `undefined` when nothing was picked.
+ */
+export const pickAndUploadPracticeFile = async (
+  api: PracticeFileUploader,
+  teamId: string,
+  planId: string,
+  source: PracticeFileSource = 'document',
+): Promise<PracticePlan | { error: ImageUploadFailure } | undefined> => {
+  try {
+    const picked =
+      Platform.OS === 'web'
+        ? await pickWebPracticeFile()
+        : source === 'photo'
+          ? await pickNativePracticePhoto()
+          : await pickNativePracticeDocument();
+    if (picked === undefined) return undefined;
+    const contentType = picked.contentType;
+    if (!isPracticeAttachmentType(contentType)) return { error: 'bad_type' };
+    if (picked.blob.size > MAX_PRACTICE_ATTACHMENT_BYTES) return { error: 'too_large' };
+    const presign = await api.signPracticeAttachmentUpload(teamId, {
+      contentType,
+      contentLength: picked.blob.size,
+    });
+    const response = await fetch(presign.uploadUrl, {
+      method: 'PUT',
+      headers: { 'content-type': contentType },
+      body: picked.blob,
+    });
+    if (!response.ok) return { error: 'upload_failed' };
+    return await api.attachPracticeFile(teamId, planId, { objectKey: presign.objectKey, fileName: picked.fileName });
+  } catch {
+    return { error: 'upload_failed' };
+  }
 };
 
 /** Where a stored object is shown. The media API checks the caller's access in that context. */

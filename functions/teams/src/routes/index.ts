@@ -24,6 +24,15 @@ import { handleListTeams } from './list.js';
 import { handleAssignRole, handleGetMember, handleGetMemberMedical, handleListMembers } from './members.js';
 import { handleGetPermissions, handleUpdatePermissions } from './permissions.js';
 import { handleSetPositions } from './positions.js';
+import {
+  handleCopyPracticePlan,
+  handleCreatePracticePlan,
+  handleDeletePracticePlan,
+  handleGetPracticePlan,
+  handleListPracticePlans,
+  handleListTeamPracticeLibrary,
+  handleUpdatePracticePlan,
+} from './practice-plans.js';
 import { handleUpdateTeam } from './update.js';
 import {
   handleCreateWaiver,
@@ -77,6 +86,13 @@ export {
   handleRemovePaperWaiver,
   handleSignWaiver,
   handleUpdateWaiver,
+  handleCreatePracticePlan,
+  handleDeletePracticePlan,
+  handleGetPracticePlan,
+  handleListPracticePlans,
+  handleUpdatePracticePlan,
+  handleCopyPracticePlan,
+  handleListTeamPracticeLibrary,
 };
 
 /** Every teams HTTP route, matched by method and path. */
@@ -116,4 +132,11 @@ export const httpRoutes: readonly HttpRoute[] = [
   handleGetWaiverPdf,
   handleRecordPaperWaiver,
   handleRemovePaperWaiver,
+  handleListPracticePlans,
+  handleCreatePracticePlan,
+  handleGetPracticePlan,
+  handleUpdatePracticePlan,
+  handleDeletePracticePlan,
+  handleListTeamPracticeLibrary,
+  handleCopyPracticePlan,
 ];

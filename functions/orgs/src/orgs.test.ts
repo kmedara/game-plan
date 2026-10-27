@@ -6,6 +6,7 @@
 
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MAX_ORG_TEAMS } from '@gameplan/schemas';
 import { issueLocalTokens } from '../../lib/auth/local-jwt.js';
 import { memoryTable } from '../../lib/dynamo/memory-table.js';
 import {
@@ -15,6 +16,7 @@ import {
   chatMetaSk,
   chatPk,
   orgPk,
+  orgTeamSk,
   planSk,
   profileSk,
   rolePermissionsSk,
@@ -50,6 +52,7 @@ vi.mock('../../lib/auth/index.js', async (importOriginal) => {
 
 const { handler: orgs } = await import('./handler.js');
 const { handler: teams } = await import('../../teams/src/handler.js');
+const { handler: schedule } = await import('../../schedule/src/handler.js');
 const { setSeatUpdater } = await import('../../lib/org-seats.js');
 const { setSubscriptionCanceller } = await import('../../lib/team-subscription.js');
 const { loadTeamEntitlements } = await import('../../lib/entitlements.js');
@@ -278,6 +281,15 @@ describe('organizations', () => {
     expect(seatCalls.at(-1)).toEqual(['sub_1', 0]);
   });
 
+  it('stops inviting at the team limit, counting invitations', async () => {
+    const orgId = await createOrg();
+    for (let index = 0; index < MAX_ORG_TEAMS; index += 1) {
+      memoryTable.put({ [TABLE_PK]: orgPk(orgId), [TABLE_SK]: orgTeamSk(`t${index}`), orgId, teamId: `t${index}`, pending: true, addedAt: '2026-01-01' });
+    }
+    seedTeam('hawks');
+    expect((await call(orgs, 'POST', `/orgs/${orgId}/teams/hawks`, 'owner')).body).toEqual({ error: 'too_many_teams' });
+  });
+
   it('posts announcements to member teams only on the organization plan', async () => {
     seedTeam('hawks');
     const orgId = await createOrg();
@@ -293,6 +305,65 @@ describe('organizations', () => {
     );
     expect(messages).toEqual([expect.objectContaining({ senderId: 'owner', body: 'Seacoast Club: Fields closed Saturday' })]);
     expect(fanoutJobs).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'chat_message', chatId: 'hawks-chat' })]));
+  });
+
+  it('shows staff, unsigned waivers, and upcoming games across member teams on the organization plan', async () => {
+    seedTeam('hawks');
+    seedTeam('owls');
+    seedTeam('pending');
+    memoryTable.put({ [TABLE_PK]: teamPk('hawks'), [TABLE_SK]: teamMemberSk('coach-1'), userId: 'coach-1', role: 'coach' });
+    profile('coach-1', 'adult');
+    profile('hawks-admin', 'adult');
+    const orgId = await createOrg();
+    await join(orgId, 'hawks');
+    await join(orgId, 'owls');
+    await call(orgs, 'POST', `/orgs/${orgId}/teams/pending`, 'owner');
+    expect((await call(orgs, 'GET', `/orgs/${orgId}/dashboard`, 'owner')).status).toBe(402);
+
+    subscribe(orgId);
+    // Joining copies the plan onto a team; these joined before it was bought.
+    for (const teamId of ['hawks', 'owls']) {
+      memoryTable.put({ [TABLE_PK]: teamPk(teamId), [TABLE_SK]: planSk(), teamId, orgId, tier: 'organization', status: 'active' });
+    }
+    const waiver = await call(teams, 'POST', '/teams/hawks/waivers', 'hawks-admin', {
+      title: 'Season release',
+      body: 'I agree.',
+      dueDate: '2099-01-01',
+    });
+    expect(waiver.status).toBe(201);
+    const soon = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    const event = (teamId: string, body: Record<string, unknown>) =>
+      call(schedule, 'POST', `/schedule/teams/${teamId}/events`, `${teamId}-admin`, body);
+    expect((await event('owls', { eventType: 'game', title: 'Owls vs Crows', startsAt: soon(2), opponentName: 'Crows' })).status).toBe(201);
+    await event('hawks', { eventType: 'game', title: 'Hawks at Jays', startsAt: soon(1), side: 'away' });
+    await event('hawks', { eventType: 'practice', title: 'Practice', startsAt: soon(1) });
+    await event('hawks', { eventType: 'game', title: 'Too far out', startsAt: soon(30) });
+
+    expect((await call(orgs, 'GET', `/orgs/${orgId}/dashboard`, 'hawks-player')).status).toBe(403);
+    const dashboard = await call(orgs, 'GET', `/orgs/${orgId}/dashboard`, 'owner');
+    expect(dashboard.status).toBe(200);
+    expect(dashboard.body).toMatchObject({
+      orgId,
+      missingSignatures: 1,
+      teams: [
+        {
+          teamId: 'hawks',
+          memberCount: 3,
+          staff: [
+            { userId: 'coach-1', displayName: 'Name coach-1', roles: ['coach'] },
+            { userId: 'hawks-admin', displayName: 'Name hawks-admin', roles: ['team_admin'] },
+          ],
+          waivers: [{ title: 'Season release', dueDate: '2099-01-01', members: 1, missing: 1 }],
+          missingSignatures: 1,
+        },
+        { teamId: 'owls', waivers: [], missingSignatures: 0 },
+      ],
+      games: [
+        { teamId: 'hawks', teamName: 'Team hawks', side: 'away' },
+        { teamId: 'owls', teamName: 'Team owls', opponentName: 'Crows' },
+      ],
+    });
+    expect(dashboard.body.games).toHaveLength(2);
   });
 
   it('applies an organization subscription from Stripe to the organization and its teams', async () => {

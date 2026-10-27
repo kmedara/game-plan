@@ -67,6 +67,12 @@ export const deviceSk = (deviceId: string): string => `DEVICE#${deviceId}`;
 /** Sort-key prefix for every push device under a user. */
 export const DEVICE_SK_PREFIX = 'DEVICE#' as const;
 
+/**
+ * Sort key for the summary of a user's push devices, which fan-out reads in batches.
+ * It does not start with {@link DEVICE_SK_PREFIX}, so device queries skip it.
+ */
+export const deviceSummarySk = (): string => 'DEVICES';
+
 /** Sort key for a WebSocket connection under the user partition. */
 export const connectionSk = (connectionId: string): string => `CONN#${connectionId}`;
 
@@ -331,6 +337,28 @@ export const albumUsageSk = (): string => 'ALBUM_USAGE';
  * @returns Six digits.
  */
 const waiverVersionPart = (version: number): string => String(version).padStart(6, '0');
+
+/** Sort key for one team practice plan. */
+export const practicePlanSk = (planId: string): string => `PRACTICE#${planId}`;
+
+/** Sort-key prefix for every practice plan on a team. */
+export const PRACTICE_PLAN_SK_PREFIX = 'PRACTICE#' as const;
+
+/** Team row naming the practice plan linked to one event occurrence. */
+export const practicePlanLinkSk = (occurrenceStartsAt: string, eventId: string): string =>
+  `PRACTICE_LINK#${occurrenceStartsAt}#${eventId}`;
+
+/** Sort-key prefix for every occurrence-to-plan link on a team. */
+export const PRACTICE_PLAN_LINK_SK_PREFIX = 'PRACTICE_LINK#' as const;
+
+/** Team row that lets members download a file attached to one of the team's practice plans. */
+export const practiceObjectSk = (objectKey: string): string => `PRACTICE_OBJECT#${objectKey}`;
+
+/** Sort key for one plan in an organization's shared practice library. */
+export const orgPracticeLibrarySk = (entryId: string): string => `PRACTICE_LIBRARY#${entryId}`;
+
+/** Sort-key prefix for every plan in an organization's library. */
+export const ORG_PRACTICE_LIBRARY_SK_PREFIX = 'PRACTICE_LIBRARY#' as const;
 
 /** Sort key for one team waiver at its current version. */
 export const waiverSk = (waiverId: string): string => `WAIVER#${waiverId}`;

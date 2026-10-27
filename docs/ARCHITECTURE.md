@@ -6,7 +6,7 @@ How GamePlan is put together, and the costs of those choices. Setup and deploy s
 | --- | --- | --- |
 | [Stack](#stack) | TypeScript, one Expo app, Lambda + DynamoDB + Cognito | Generated types, a heavier website, cold starts, Cognito lock-in |
 | [HTTP API](api.md) | CloudFront → Lambda function URLs, typed routes | In-function JWT, body hash, WAF not API Gateway throttle |
-| [Realtime](realtime.md) | HTTP writes, SQS delivery, push if no socket | Slight delay, at-least-once delivery |
+| [Realtime](realtime.md) | HTTP writes, SNS → socket and push queues, push if no socket | Slight delay, at-least-once delivery |
 | [Stacks](#stacks-and-accounts) | Four stacks, staging and production in separate accounts | Exports cannot change while another stack imports them |
 | [Client](client.md) | One Expo app, TanStack Query | Heavier web bundle; cached product data until sign-out |
 | [DNS and hosting](dns-and-hosting.md) | One host per environment, CloudFront + ACM | SPA vs `/api` cache split; custom-resource certs |
@@ -62,8 +62,10 @@ flowchart LR
   subgraph Api["GamePlanApi"]
     URLs["Lambda function URLs (IAM auth)<br/>identity, teams, schedule, chat, media, places"]
     WS["API Gateway WebSocket<br/>(delivery only)"]
-    Queue["SQS fan-out queue + DLQ"]
-    Fanout["fanout Lambda"]
+    Topic["SNS fan-out topic"]
+    SocketQ["SQS socket queue + DLQ"]
+    PushQ["SQS push queue + DLQ"]
+    Fanout["fanout Lambda<br/>(socket and push stages)"]
   end
 
   subgraph Platform["GamePlanPlatform"]
@@ -80,10 +82,14 @@ flowchart LR
   Native -. "wss /api/socket?ticket" .-> CF
   CF -. "x-origin-verify" .-> WS
   URLs --> Ddb
-  URLs -->|"enqueue after write"| Queue
-  Queue --> Fanout
+  URLs -->|"publish after write"| Topic
+  Topic -->|"every job"| SocketQ
+  Topic -->|"pushMode = always"| PushQ
+  SocketQ --> Fanout
+  PushQ --> Fanout
   Fanout -->|"open sockets"| WS
-  Fanout -->|"no socket"| ExpoWeb["Expo and Web Push"]
+  Fanout -. "handoff: no socket" .-> PushQ
+  Fanout -->|"push stage"| ExpoWeb["Expo and Web Push"]
   URLs -->|"presigned URLs"| Media
   Web -->|"upload/download bytes"| Media
   URLs --> Cognito
@@ -207,8 +213,10 @@ An admin invites a team; it joins when someone with the team's `manage_billing` 
 
 The organization plan is a Stripe subscription with two items: the base price (`org_monthly` / `org_yearly`, five teams included) and an extra-team item (`org_extra_team_monthly` / `_yearly`) whose quantity is teams past five. `syncOrgSeats` sets that quantity whenever a team joins or leaves and after checkout. The plan is written to `ORG#` / `PLAN` and copied onto each member team's `PLAN` row with `orgId`; a team's own subscription never overwrites a copy, and leaving deletes it. Announcements (`POST /orgs/:orgId/announcements`) post one message, prefixed with the organization's name, to each team's main chat, and need the organization plan; creating an organization and adding teams are free.
 
+**Dashboard.** `GET /orgs/:orgId/dashboard` (`functions/orgs/src/dashboard.ts`, organization plan) gives an admin each joined team's staff (roster members holding `team_admin` or `coach`), its open waivers that someone still has to sign with counts (the same `listWaivers` totals the team's staff see), and every member team's games in the next 14 days, soonest first, at most 50. Nothing is stored for it: each read walks every member team's roster, waivers, signatures, and schedule, all `TEAM#` queries the orgs function can already make, so the cost grows with the number of teams. An organization holds at most 50 teams, joined and invited together (`MAX_ORG_TEAMS`), which keeps this and announcements to a few hundred reads.
+
 - **Why:** the team pointer is its own row because the teams area rewrites `META` whole. Joining gives the organization's admins `team_admin`, so the team's billing manager must agree. Copying the plan keeps a team's entitlement check one read. The guard fallback means no route had to learn about organizations.
-In the app, Profile links adults to **Organizations** (`app/(main)/orgs`): the list and create form, and one page per organization with the plan, teams (invited by name through the team directory), admins, and announcements. The team screen shows the team's organization and any invitation, with Join and Decline for its billing manager (`client/expo/src/team-org.tsx`). Organization admins reach member teams from the organization page, since those teams are not in their own team list.
+In the app, Profile links adults to **Organizations** (`app/(main)/orgs`): the list and create form, and one page per organization with the plan, the dashboard (counts, missing waivers that open the team's waivers screen, and upcoming games; `client/expo/src/org-dashboard.tsx`), teams with their staff (invited by name through the team directory), admins, and announcements. The team screen shows the team's organization and any invitation, with Join and Decline for its billing manager (`client/expo/src/team-org.tsx`). Organization admins reach member teams from the organization page, since those teams are not in their own team list.
 
 - **Cost:** Stripe requires every item on a subscription to renew on the same interval, so a yearly organization pays extra teams yearly ($50 each, the same two months free as the base price) rather than monthly as first planned. A plan change writes every member team's row. Every area that uses `requireMembership` can read `ORG#`. Announcements go out one team at a time from one request, which is fine for dozens of teams and not for thousands.
 
@@ -260,9 +268,24 @@ A signed copy downloads as a PDF. `POST …/signatures/:memberId/pdf-link` check
 - **Why:** storing every version's text, and a signature per version, means a signed record always shows exactly what was agreed, even after the waiver is edited. The audit record is the signed-in account, the typed name, the time, the version, and the text hash. Writing or editing needs `requireEntitlement('waivers')`; listing, signing, and paper forms do not, so a lapsed card never blocks a parent mid-season or hides signed records.
 - **Cost:** the client IP is not stored. Through CloudFront the Lambda sees CloudFront's address, and `X-Forwarded-For` can be set by the client. GamePlan stores the record, but the club is the contracting party and owns the wording; the screens say so, and nothing reviews the text. A ticket can be reused until it expires, because some browsers fetch a download twice; anyone holding the link in those five minutes can open that one PDF. The PDF is in English whatever the app language, and characters outside WinAnsi (emoji, non-Latin scripts) print as `?`. Reminders go only to signers; staff get no digest of who is missing. Signature rows stay on the team when an account is deleted, like dues. Counting who is missing reads every roster profile for a minor's guardians, which is fine at roster size but not for an org-wide report.
 
+### Practice plans
+
+A practice plan is a team document in the teams area: `PRACTICE#<id>` on `TEAM#<teamId>`, with a title, a planned length, drills and notes, and an optional `https://` link. Every member reads the plans (`GET /teams/:teamId/practice-plans`). Staff with `manage_practice_plans` create, change, and delete them. The permission is not on the coach role by default; a team admin grants it on the permissions screen, and every team admin holds it.
+
+The free cap is `PLAN_LIMITS.practicePlans` (5). `createPracticePlan` checks it with `underLimit` and throws `plan_limit_reached`, which maps to `402`. Only creating (or copying from the library) is limited, so a team over the cap can still edit and delete what it has.
+
+**On an event.** A plan shows on one occurrence through `PRACTICE_LINK#<occurrence>#<eventId>` on the team, keyed like a lineup. The schedule area owns it: `GET /schedule/teams/:teamId/practice-plan?eventId&occurrenceStartsAt` for any member, `PUT` with `planId` (or `null` to unlink) for `manage_practice_plans`. Both check the date is a real, uncancelled occurrence (`assertLiveOccurrence`). Each date of a series is linked on its own. Deleting a plan deletes its links.
+
+**A file.** One file per plan: a PDF, JPEG, PNG, or WebP up to 25 MB. It goes up like an album photo: `POST /media/teams/:teamId/practice-plans/uploads` signs a PUT under the uploader's own prefix, then `PUT …/practice-plans/:planId/attachment` reads the stored object's real size and type, writes them on the plan, and writes `PRACTICE_OBJECT#<key>` on the team, which `presign-download` with `teamId` reads to let teammates fetch it. Removing or replacing the file drops that row once no plan on the team uses the key. The website opens one file dialog; a phone offers Files (`expo-document-picker`, PDFs and images, copied to the app cache so `fetch` can read them) or the photo library (scaled like a chat photo). When a document provider reports no type, the extension decides (`practiceFileType`), and the API checks the stored file's real type either way.
+
+**The club's library.** `ORG#<orgId>` / `PRACTICE_LIBRARY#<entryId>` holds snapshots. A coach with `manage_practice_plans` on a member team, or an org admin, publishes one (`POST /orgs/:orgId/practice-library`); a member team's coach lists it (`GET /teams/:teamId/practice-library`) and copies an entry (`POST /teams/:teamId/practice-plans/from-library`), which makes a new team plan recording `source`. Publishing and copying need the organization plan (`orgFeatures`). Org admins list the library and remove entries; the publisher can remove their own. A copy carries the entry's file key and writes its own `PRACTICE_OBJECT` row, so the new team can download it.
+
+- **Why:** reading is open so families see what a session covers, and the cap sits on creation only, so a lapsed team never loses notes it already wrote. Publishing runs in the orgs Lambda, which already writes `ORG#` and reads `TEAM#`, and copying runs in teams, which reads `ORG#`, so no table grant changed. Snapshots mean nobody's edit reaches into another team.
+- **Cost:** the count is not transactional, so two coaches saving at once can pass the cap by one, as waivers can. Files are never deleted from the bucket, because a library entry or another team's copy may share the key; a detached file stays like an unsent chat photo. Unlinking a plan from a recurring series is one date at a time. A team that leaves the club keeps its copies, and the library keeps entries it published.
+
 ## Realtime
 
-HTTP areas persist writes, enqueue fan-out jobs on SQS, and return. The **fanout** Lambda posts to open WebSockets first, then Expo or Web Push when no socket accepted the post (with extra push rules for join requests and reminders). The socket is delivery-only on `wss://<host>/api/socket` through CloudFront; connects use a one-time ticket and the shared origin-verify header.
+HTTP areas persist writes, publish one fan-out job to an SNS topic, and return. The topic feeds a socket queue (every job) and a push queue (jobs that always push: join requests, reminders, payments). The **fanout** Lambda's socket stage posts to open WebSockets and hands recipients it could not reach to the push queue; the push stage sends Expo or Web Push. Each queue has its own concurrency cap and dead-letter queue, and large jobs split into slices of 100. The socket is delivery-only on `wss://<host>/api/socket` through CloudFront; connects use a one-time ticket and the shared origin-verify header.
 
 Full flow, event types, push rules, client cache updates, notification prompts, and local delivery are in [`realtime.md`](realtime.md).
 

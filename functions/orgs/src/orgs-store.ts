@@ -79,7 +79,7 @@ const del = (pk: string, sk: string) => ({ Delete: { TableName: TABLE_NAME, Key:
  * @returns Its row.
  * @throws `org_not_found`.
  */
-const requireOrg = async (orgId: string): Promise<OrgMetaItem> => {
+export const requireOrg = async (orgId: string): Promise<OrgMetaItem> => {
   const org = await getItem<OrgMetaItem>(orgPk(orgId), orgMetaSk());
   if (org === undefined) throw new Error('org_not_found');
   return org;

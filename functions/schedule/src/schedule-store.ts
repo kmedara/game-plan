@@ -654,7 +654,7 @@ const landsOn = (event: EventItem, occurrenceIso: string, timeZone: string): boo
  * @returns The canonical occurrence instant.
  * @throws `occurrence_not_found` otherwise.
  */
-const assertLiveOccurrence = (event: EventItem, occurrenceStartsAt: string, timeZone: string): string => {
+export const assertLiveOccurrence = (event: EventItem, occurrenceStartsAt: string, timeZone: string): string => {
   const occurrenceIso = parseInstant(occurrenceStartsAt, 'occurrence_starts_at').toISOString();
   if (event.exdates?.includes(occurrenceIso) === true || !landsOn(event, occurrenceIso, timeZone)) {
     throw new Error('occurrence_not_found');
