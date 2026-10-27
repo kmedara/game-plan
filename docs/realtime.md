@@ -78,6 +78,7 @@ Payload shapes live in `lib/schemas/src/fanout.ts` and are shared by the queue, 
 | `event_reminder` | `schedule` reminder sweep | `userIds` on job | Yes | Yes |
 | `join_requested` | `teams` | Staff who can manage invites | Yes | Yes |
 | `dues_reminder` | `payments` sweep | `userIds` on job | Yes | Yes |
+| `waiver_reminder` | `teams` sweep | `userIds` on job | Yes | Yes |
 | `payment_received` | `payments` webhook | `userIds` on job | Yes | Yes |
 
 Reminder and payment jobs already list **recipient user ids**, so fan-out skips a roster query.
@@ -91,6 +92,13 @@ Implementation: `deliverFanoutJob` and `publishPush` in `functions/fanout/src/de
 - **Socket first:** If any connection for the user gets a successful `PostToConnection`, that user is considered "online" for push purposes, except for the "push anyway" types in the table above.
 - **No push:** `schedule_changed`, `signups_changed`, and `poll_updated` never send push (live socket or refetch only).
 - **Gone connection:** `410 Gone` from the management API deletes the `CONN#` row.
+- **Wording:** `pushText` in `functions/fanout/src/push-text.ts` writes every title and body. The title names the team, the chat, or the sender. The body gives what someone needs without opening the app: event times in the team's time zone (`6:30 PM`), places, a moved event's new time and place, amounts, due days (`Sun, Nov 1`), and the children a reminder is about. Fan-out reads the team row (name, time zone) and, for a chat, the chat row (name, kind) once per job; if that read fails, the push still goes with less detail. Dues and waiver sweeps send one job per group of recipients who act for the same children (`functions/lib/reminder-recipients.ts`), so `memberNames` never shows a parent another family's child.
+- **Cost:** the wording has limits.
+  - **English only.** Push text ignores the app language, because fan-out does not know a recipient's language. Spanish pushes need the device language stored with each push token, and fan-out to pick wording per recipient.
+  - **Team time zone, not the reader's.** Times match the team's schedule screen, so a parent travelling, or a team set to the wrong zone, sees times that are not their local clock. A team with no zone, or one `Intl` does not know, falls back to UTC.
+  - **More jobs per reminder.** A dues or waiver reminder becomes one job per group of recipients rather than one per charge or waiver, so a large team with many families can enqueue many small jobs.
+  - **Names are cut short.** A reminder lists at most 20 children and trims each name to 120 characters. The body then summarizes (`Mo, Ada, and 2 more`) and is cut at 240 characters, and phones show less than that.
+  - **One read per push job.** Each job that pushes reads the team row, plus the chat row for a chat message. If the read fails, the push still goes, without the team or chat name and with times in UTC.
 - **Throttled post:** API Gateway may throttle `PostToConnection`. Those users are requeued with `userIds` set to them only, exponential backoff (cap 60s), up to five attempts—**no push** on that attempt.
 
 ## Offline push (not SNS)
@@ -145,6 +153,8 @@ With `npm run up`, areas do not talk to real SQS unless configured. Chat and sch
 | `functions/lib/fanout-enqueue.ts` | SQS enqueue (or local deliver URL) |
 | `functions/fanout/src/deliver.ts` | Socket post, push, throttle retry |
 | `functions/fanout/src/push-send.ts` | Expo + Web Push |
+| `functions/fanout/src/push-text.ts` | Push titles and bodies |
+| `functions/lib/reminder-recipients.ts` | Groups reminder recipients by the children they act for |
 | `functions/fanout/src/routes/sqs.ts` | Queue consumer |
 | `functions/socket/src/authorize.ts` | `$connect` ticket + origin verify |
 | `client/expo/src/live-socket.ts` | Connect, keepalive, reconnect |

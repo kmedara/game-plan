@@ -172,6 +172,9 @@ const enqueueMove = async (input: {
     title: input.title,
     ...(input.occurrenceStartsAt !== undefined ? { occurrenceStartsAt: input.occurrenceStartsAt } : {}),
     change,
+    // The new time and place, so the push can say where and when rather than only that it changed.
+    ...(change !== 'location' ? { startsAt: input.after.startsAt } : {}),
+    ...(change !== 'time' && input.after.location !== undefined ? { location: input.after.location.slice(0, 500) } : {}),
   });
 };
 
@@ -742,7 +745,7 @@ export const cancelOccurrence = async (input: {
     eventId: series.eventId,
     title: series.title,
     occurrenceStartsAt: occurrenceIso,
-    change: 'time',
+    change: 'canceled',
   });
 };
 

@@ -443,14 +443,21 @@ describe('dues reminders', () => {
 
     expect(await runDuePaymentReminders(new Date('2030-03-06T15:00:00Z'))).toBe(0);
     expect(await runDuePaymentReminders(new Date('2030-03-07T15:00:00Z'))).toBe(1);
-    expect(enqueued).toEqual([
-      expect.objectContaining({
-        type: 'dues_reminder',
-        kind: 'upcoming',
-        userIds: expect.arrayContaining([club.adult.userId, club.guardian.userId]),
-      }),
-    ]);
-    expect((enqueued[0] as { userIds: string[] }).userIds).not.toContain(club.minor.userId);
+    // The adult pays their own and reads no name; the guardian reads whom they pay for.
+    expect(enqueued).toHaveLength(2);
+    expect(enqueued).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'dues_reminder', kind: 'upcoming', userIds: [club.adult.userId] }),
+        expect.objectContaining({
+          type: 'dues_reminder',
+          kind: 'upcoming',
+          userIds: [club.guardian.userId],
+          memberNames: ['Minor Mo'],
+        }),
+      ]),
+    );
+    const own = enqueued.find((job) => (job as { userIds: string[] }).userIds[0] === club.adult.userId);
+    expect((own as { memberNames?: string[] }).memberNames).toBeUndefined();
 
     await call(httpEvent('PATCH', offline, { headers: { authorization: club.admin.authorization }, body: { status: 'waived' } }));
     enqueued.length = 0;

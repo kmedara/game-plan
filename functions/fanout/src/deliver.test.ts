@@ -17,6 +17,7 @@ import {
 
 const {
   queryBySkPrefix,
+  getItem,
   deleteItem,
   enqueueFanout,
   managementSend,
@@ -24,6 +25,7 @@ const {
   ApiGatewayManagementApiClientMock,
 } = vi.hoisted(() => ({
   queryBySkPrefix: vi.fn(),
+  getItem: vi.fn(),
   deleteItem: vi.fn(),
   enqueueFanout: vi.fn(),
   managementSend: vi.fn(),
@@ -37,6 +39,7 @@ const {
 
 vi.mock('../../lib/dynamo/access.js', () => ({
   queryBySkPrefix: (...args: unknown[]) => queryBySkPrefix(...args),
+  getItem: (...args: unknown[]) => getItem(...args),
   deleteItem: (...args: unknown[]) => deleteItem(...args),
 }));
 
@@ -98,6 +101,8 @@ describe('parseFanoutJob', () => {
 describe('deliverFanoutJob', () => {
   beforeEach(() => {
     queryBySkPrefix.mockReset();
+    getItem.mockReset();
+    getItem.mockResolvedValue(undefined);
     deleteItem.mockReset();
     deleteItem.mockResolvedValue(undefined);
     enqueueFanout.mockReset();
@@ -443,10 +448,43 @@ describe('deliverFanoutJob', () => {
 
     expect(sendDevicePushes).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: 'New message',
+        title: 'Someone',
         body: 'hello world',
       }),
     );
+  });
+
+  it('names the chat and sender, looking the chat up once for every recipient', async () => {
+    queryBySkPrefix.mockImplementation(async (pk: string, prefix: string) => {
+      if (pk === chatPk('c1') && prefix === CHAT_MEMBER_SK_PREFIX) return [{ userId: 'u1' }, { userId: 'u2' }];
+      if (prefix === CONNECTION_SK_PREFIX) return [];
+      if (prefix === DEVICE_SK_PREFIX) return [{ deviceId: 'dev', token: 'tok', platform: 'ios' }];
+      return [];
+    });
+    getItem.mockImplementation(async (pk: string) =>
+      pk === chatPk('c1') ? { name: 'Hawks U12', kind: 'default', teamId: 't1' } : pk === teamPk('t1') ? { name: 'Hawks U12' } : undefined,
+    );
+
+    await deliverFanoutJob({ ...chatJob, senderDisplayName: 'Coach Cole', body: 'Bring water' });
+
+    expect(sendDevicePushes).toHaveBeenCalledTimes(2);
+    expect(sendDevicePushes).toHaveBeenCalledWith(expect.objectContaining({ title: 'Hawks U12', body: 'Coach Cole: Bring water' }));
+    expect(getItem).toHaveBeenCalledTimes(2);
+  });
+
+  it('still pushes, with less detail, when the lookup fails', async () => {
+    queryBySkPrefix.mockImplementation(async (pk: string, prefix: string) => {
+      if (pk === chatPk('c1') && prefix === CHAT_MEMBER_SK_PREFIX) return [{ userId: 'u1' }];
+      if (prefix === CONNECTION_SK_PREFIX) return [];
+      if (prefix === DEVICE_SK_PREFIX) return [{ deviceId: 'dev', token: 'tok', platform: 'ios' }];
+      return [];
+    });
+    getItem.mockRejectedValue(new Error('throttled'));
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await deliverFanoutJob({ ...chatJob, senderDisplayName: 'Coach Cole' });
+
+    expect(sendDevicePushes).toHaveBeenCalledWith(expect.objectContaining({ title: 'Coach Cole', body: 'hello world' }));
   });
 
   it('does not push schedule_changed even when devices exist', async () => {
@@ -508,7 +546,7 @@ describe('deliverFanoutJob', () => {
     expect(sendDevicePushes).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'Saturday game',
-        body: 'Saturday game location changed',
+        body: 'Saturday game: location changed',
       }),
     );
   });
@@ -550,8 +588,8 @@ describe('deliverFanoutJob', () => {
     expect(queryBySkPrefix).not.toHaveBeenCalledWith(userPk('coach'), CONNECTION_SK_PREFIX);
     expect(sendDevicePushes).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: 'Join request',
-        body: 'Ada asked to join Hawks',
+        title: 'Hawks',
+        body: 'Ada asked to join. Tap to review.',
       }),
     );
   });
@@ -563,6 +601,7 @@ describe('deliverFanoutJob', () => {
       if (prefix === DEVICE_SK_PREFIX) return [{ deviceId: 'phone', token: 'ExponentPushToken[abc]', platform: 'ios' }];
       return [{ userId: 'roster-should-not-load' }];
     });
+    getItem.mockImplementation(async (pk: string) => (pk === teamPk('t1') ? { name: 'Hawks', timeZone: 'America/Chicago' } : undefined));
     managementSend.mockResolvedValue(undefined);
 
     await deliverFanoutJob({
@@ -590,10 +629,10 @@ describe('deliverFanoutJob', () => {
 
     expect(queryBySkPrefix).not.toHaveBeenCalledWith(teamPk('t1'), TEAM_MEMBER_SK_PREFIX);
     expect(sendDevicePushes).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Payment reminder', body: 'Spring dues · $45.00 is due 2030-03-10' }),
+      expect.objectContaining({ title: 'Hawks · Payment due', body: 'Spring dues: $45.00, due Sun, Mar 10' }),
     );
     expect(sendDevicePushes).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Payment received', body: 'Mo paid $45.00 for Spring dues' }),
+      expect.objectContaining({ title: 'Hawks · Payment received', body: 'Mo paid $45.00 for Spring dues' }),
     );
   });
 

@@ -20,17 +20,21 @@ import {
   CONNECTION_SK_PREFIX,
   DEVICE_SK_PREFIX,
   TEAM_MEMBER_SK_PREFIX,
+  chatMetaSk,
   chatPk,
   connectionSk,
   deleteItem,
   deviceSk,
+  getItem,
   queryBySkPrefix,
+  teamMetaSk,
   teamPk,
   userPk,
 } from '../../lib/dynamo/index.js';
 import { enqueueFanout } from '../../lib/fanout-enqueue.js';
 import { loadRolePermissionMatrix } from '../../lib/permissions.js';
 import { sendDevicePushes } from './push-send.js';
+import { pushText, type PushContext } from './push-text.js';
 
 /** How many throttle retries may be enqueued before the queue's own retries take over. */
 const MAX_THROTTLE_ATTEMPT = 5;
@@ -182,24 +186,48 @@ const recipientUserIds = async (job: FanoutJob): Promise<string[]> => {
   return distinctUserIds(approvers.map((member) => member.userId));
 };
 
-/**
- * Lead time for reminder text, such as `15 minutes` or `2 hours`.
- *
- * @param minutes - Minutes before the start.
- * @returns The phrase after "starts in".
- */
-const leadText = (minutes: number): string =>
-  minutes % 60 === 0 ? (minutes === 60 ? 'an hour' : `${minutes / 60} hours`) : `${minutes} minutes`;
+/** Team row fields a push names. */
+type TeamMetaItem = { name?: unknown; timeZone?: unknown };
+
+/** Chat row fields a push names. */
+type ChatMetaItem = { name?: unknown; kind?: unknown; teamId?: unknown };
 
 /**
- * Formats minor units as a currency amount for push text.
+ * Looks up the team name and time zone, and for a chat its name and kind.
  *
- * @param cents - Amount in minor units.
- * @param currency - ISO currency code, any case.
- * @returns Text such as `$45.00`.
+ * A failed lookup leaves the facts out; the push still goes, with less detail.
+ *
+ * @param job - The delivery job.
+ * @returns What {@link pushText} reads.
  */
-const money = (cents: number, currency: string): string =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase() }).format(cents / 100);
+const loadPushContext = async (job: FanoutJob): Promise<PushContext> => {
+  try {
+    const context: PushContext = {};
+    let teamId = 'teamId' in job ? job.teamId : undefined;
+    if (job.type === 'chat_message') {
+      const chat = await getItem<ChatMetaItem>(chatPk(job.chatId), chatMetaSk());
+      if (typeof chat?.name === 'string') context.chatName = chat.name;
+      if (typeof chat?.kind === 'string') context.chatKind = chat.kind;
+      teamId = typeof chat?.teamId === 'string' ? chat.teamId : undefined;
+    }
+    if (teamId !== undefined) {
+      const team = await getItem<TeamMetaItem>(teamPk(teamId), teamMetaSk());
+      if (typeof team?.name === 'string') context.teamName = team.name;
+      if (typeof team?.timeZone === 'string') context.timeZone = team.timeZone;
+    }
+    return context;
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        service: 'fanout',
+        event: 'push_context_failed',
+        type: job.type,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    return {};
+  }
+};
 
 /**
  * Event body for a socket frame or push, without queue-only retry fields.
@@ -340,11 +368,13 @@ const requeueThrottled = async (job: FanoutJob, userIds: readonly string[]): Pro
  * @param userId - The recipient user id.
  * @param job - The original fan-out job.
  * @param devices - Registered device tokens for that user.
+ * @param context - Loads the team and chat facts for the text, once per job.
  */
 const publishPush = async (
   userId: string,
   job: FanoutJob,
   devices: DeviceItem[],
+  context: () => Promise<PushContext>,
 ): Promise<void> => {
   if (devices.length === 0) {
     console.info(
@@ -359,56 +389,10 @@ const publishPush = async (
     return;
   }
 
-  if (job.type === 'schedule_changed' || job.type === 'signups_changed' || job.type === 'poll_updated') return;
+  const text = pushText(job, await context());
+  if (text === undefined) return;
 
-  const title =
-    job.type === 'chat_message'
-      ? 'New message'
-      : job.type === 'join_requested'
-        ? 'Join request'
-        : job.type === 'event_reminder'
-          ? 'Reminder'
-          : job.type === 'dues_reminder'
-            ? 'Payment reminder'
-            : job.type === 'waiver_reminder'
-              ? 'Waiver to sign'
-              : job.type === 'payment_received'
-                ? 'Payment received'
-                : job.title;
-  const moved =
-    job.type === 'event_moved'
-      ? job.change === 'both'
-        ? 'time and location changed'
-        : job.change === 'time'
-          ? 'time changed'
-          : 'location changed'
-      : undefined;
-  const reminder =
-    job.type === 'event_reminder'
-      ? `${job.title} ${job.kind === 'evening' ? 'is tomorrow' : `starts in ${leadText(job.kind === 'hour' ? 60 : (job.minutes ?? 60))}`}${job.location !== undefined ? ` · ${job.location}` : ''}`
-      : undefined;
-  const dues =
-    job.type === 'dues_reminder'
-      ? `${job.title} · ${money(job.amountCents, job.currency)} ${
-          job.kind === 'upcoming' ? `is due ${job.dueDate}` : job.kind === 'due' ? 'is due today' : 'is overdue'
-        }`
-      : job.type === 'payment_received'
-        ? `${job.memberDisplayName ?? 'A member'} paid ${money(job.amountCents, job.currency)} for ${job.title}`
-        : job.type === 'waiver_reminder'
-          ? `${job.title} ${
-              job.kind === 'upcoming' ? `needs a signature by ${job.dueDate}` : job.kind === 'due' ? 'is due today' : 'is overdue'
-            }`
-          : undefined;
-  const body =
-    job.type === 'chat_message'
-      ? job.body.slice(0, 180)
-      : job.type === 'join_requested'
-        ? `${job.requesterDisplayName} asked to join ${job.teamName}`
-        : (dues ??
-          reminder ??
-          `${job.type === 'event_moved' ? job.title : 'Event'} ${moved ?? ''}`.trim());
-
-  const gone = await sendDevicePushes({ title, body, data: clientPayload(job), devices });
+  const gone = await sendDevicePushes({ ...text, data: clientPayload(job), devices });
   for (const device of gone) await deleteGoneDevice(userId, device.deviceId);
 };
 
@@ -431,6 +415,8 @@ export const deliverFanoutJob = async (job: FanoutJob): Promise<void> => {
     job.type === 'dues_reminder' ||
     job.type === 'waiver_reminder' ||
     job.type === 'payment_received';
+  let pushContext: Promise<PushContext> | undefined;
+  const context = (): Promise<PushContext> => (pushContext ??= loadPushContext(job));
 
   for (const userId of userIds) {
     const connections = await queryBySkPrefix<ConnectionItem>(
@@ -449,7 +435,7 @@ export const deliverFanoutJob = async (job: FanoutJob): Promise<void> => {
     if (deliveredToSocket) {
       if (pushAnyway) {
         const devices = await queryBySkPrefix<DeviceItem>(userPk(userId), DEVICE_SK_PREFIX);
-        await publishPush(userId, job, devices);
+        await publishPush(userId, job, devices, context);
       }
       continue;
     }
@@ -459,7 +445,7 @@ export const deliverFanoutJob = async (job: FanoutJob): Promise<void> => {
     }
 
     const devices = await queryBySkPrefix<DeviceItem>(userPk(userId), DEVICE_SK_PREFIX);
-    await publishPush(userId, job, devices);
+    await publishPush(userId, job, devices, context);
   }
 
   if (throttled.length > 0) await requeueThrottled(job, throttled);

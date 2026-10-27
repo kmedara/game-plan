@@ -570,7 +570,9 @@ export type FanoutJob =
       eventId: string;
       title: string;
       occurrenceStartsAt?: string;
-      change: 'time' | 'location' | 'both';
+      change: 'time' | 'location' | 'both' | 'canceled';
+      startsAt?: string;
+      location?: string;
       /**
        * @minItems 1
        */
@@ -657,6 +659,10 @@ export type FanoutJob =
       dueDate: string;
       kind: 'upcoming' | 'due' | 'overdue';
       /**
+       * @maxItems 20
+       */
+      memberNames?: string[];
+      /**
        * @minItems 1
        */
       userIds: [string, ...string[]];
@@ -669,6 +675,10 @@ export type FanoutJob =
       title: string;
       dueDate: string;
       kind: 'upcoming' | 'due' | 'overdue';
+      /**
+       * @maxItems 20
+       */
+      memberNames?: string[];
       /**
        * @minItems 1
        */
