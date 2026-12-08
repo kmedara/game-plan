@@ -10,14 +10,21 @@ import MessageCircle from 'lucide-react-native/icons/message-circle';
 import User from 'lucide-react-native/icons/user';
 import Users from 'lucide-react-native/icons/users';
 import { useIsRestoring, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image } from 'expo-image';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { canCreateTeam } from '@gameplan/rules';
 import { useDownloadUrl } from '@/src/media';
+import {
+  consumePendingInvite,
+  inviteCodeToRemember,
+  readPendingInvite,
+  savePendingInvite,
+} from '@/src/pending-invite';
 import { adoptCacheOwner } from '@/src/query-client';
 import { useLiveQuerySync } from '@/src/use-live-query-sync';
+import { HelpButton } from '@/src/help-menu';
 import { NotificationPrompt } from '@/src/notification-prompt';
 import { PullRefreshProvider } from '@/src/pull-refresh';
 import { refreshPushRegistration } from '@/src/push';
@@ -40,11 +47,16 @@ const titles: Record<string, string> = {
   '/invite': 'title.invite',
 };
 
-/** One level up. A member or the payments page returns to that team; dues return to the profile. */
+/**
+ * One level up. A member, the album, the payments page, or the waivers page returns to that team;
+ * dues and waivers return to the profile, orgs to teams.
+ */
 const parentPath = (pathname: string): string => {
-  const teamPage = /^\/teams\/([^/]+)\/(members\/[^/]+|payments)$/.exec(pathname);
+  const teamPage = /^\/teams\/([^/]+)\/(members\/[^/]+|payments|plans|album|waivers)$/.exec(pathname);
   if (teamPage !== null) return `/teams/${teamPage[1]}`;
-  if (pathname === '/dues') return '/profile';
+  if (pathname === '/dues' || pathname === '/waivers') return '/profile';
+  if (pathname === '/orgs') return '/teams';
+  if (pathname.startsWith('/orgs/')) return '/orgs';
   return Object.keys(titles).find((path) => pathname.startsWith(`${path}/`)) ?? '/teams';
 };
 
@@ -52,11 +64,16 @@ export default function MainLayout() {
   const { t } = useTranslation();
   const pathname = usePathname();
   const router = useRouter();
-  const { api, brand, brandTeam, live, teams } = useApp();
+  const { api, brand, brandTeam, live, teams, selectTeam } = useApp();
   const queryClient = useQueryClient();
   const restoring = useIsRestoring();
   useLiveQuerySync();
   const [ready, setReady] = useState(api.isAuthenticated());
+  const [joiningInvite, setJoiningInvite] = useState(false);
+  const selectTeamRef = useRef(selectTeam);
+  const replaceRef = useRef(router.replace);
+  selectTeamRef.current = selectTeam;
+  replaceRef.current = router.replace;
   const logoUrl = useDownloadUrl(brandTeam?.theme?.logoKey, { teamId: brandTeam?.teamId });
   const onChats = pathname === '/chats';
   const channelTeams = useTeamsWithPermission('create_team_channels', onChats);
@@ -74,21 +91,72 @@ export default function MainLayout() {
     });
   }, [api, live, queryClient]);
 
-  if (restoring || !ready) return <View className="flex-1 bg-canvas" />;
+  useEffect(() => {
+    if (!ready || restoring) return;
+    const code = inviteCodeToRemember(
+      pathname,
+      api.isAuthenticated(),
+      api.user?.needsProfileCompletion === true,
+    );
+    if (code === undefined) return;
+    void savePendingInvite(code);
+  }, [api, pathname, ready, restoring]);
+
+  useEffect(() => {
+    if (!ready || restoring) return;
+    if (!api.isAuthenticated() || api.user?.needsProfileCompletion === true) return;
+    let cancelled = false;
+    void (async () => {
+      const code = await readPendingInvite();
+      if (cancelled || code === undefined) return;
+      setJoiningInvite(true);
+      const result = await consumePendingInvite(api, queryClient);
+      if (cancelled) return;
+      if (result.status === 'joined') {
+        selectTeamRef.current(result.teamId);
+        replaceRef.current('/schedule');
+      } else if (result.status === 'failed') {
+        replaceRef.current(`/invite/${encodeURIComponent(result.code)}`);
+      }
+      setJoiningInvite(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, queryClient, ready, restoring, api.user?.needsProfileCompletion]);
+
+  if (restoring || !ready || joiningInvite) return <View className="flex-1 bg-canvas" />;
   if (!api.isAuthenticated()) return <Redirect href="/login" />;
   if (api.user?.needsProfileCompletion && !pathname.startsWith('/complete-profile')) {
     return <Redirect href="/complete-profile" />;
   }
 
-  const nested = !Object.prototype.hasOwnProperty.call(titles, pathname);
+  // With one team, that team's page stands in for the list: the tab opens it, it carries join and create,
+  // and pages that would go back to the list go back to it.
+  const onlyTeam = teams.length === 1 ? teams[0] : undefined;
+  const onlyTeamPath = onlyTeam !== undefined ? `/teams/${onlyTeam.teamId}` : undefined;
+  const nested = !Object.prototype.hasOwnProperty.call(titles, pathname) && pathname !== onlyTeamPath;
+  const backPath = (): string => {
+    const parent = parentPath(pathname);
+    return parent === '/teams' && onlyTeamPath !== undefined ? onlyTeamPath : parent;
+  };
   const canCreateChannel = channelTeams.length > 0;
-  const onTeams = pathname === '/teams';
+  const onTeams = pathname === '/teams' || pathname === onlyTeamPath;
   const showCreate = api.user === undefined || canCreateTeam(api.user.accountKind);
   const openTeamAction = (action: 'join' | 'create'): void => {
     router.push({ pathname: '/teams', params: { action } });
   };
   const openChatAction = (action: 'private' | 'channel'): void => {
     router.push({ pathname: '/chats', params: { action } });
+  };
+
+  const openTab = (href: keyof typeof tabIcons): void => {
+    if (href !== '/teams' || onlyTeam === undefined || onlyTeamPath === undefined) {
+      router.push(href);
+      return;
+    }
+    selectTeam(onlyTeam.teamId);
+    router.push(onlyTeamPath);
   };
 
   // Schedule and chats follow the restored team list, which survives a refresh.
@@ -99,7 +167,7 @@ export default function MainLayout() {
           { href: '/chats' as const, label: t('nav.chats') },
         ]
       : []),
-    { href: '/teams' as const, label: t('nav.teams') },
+    { href: '/teams' as const, label: onlyTeam !== undefined ? t('nav.team') : t('nav.teams') },
     { href: '/profile' as const, label: t('nav.profile') },
   ];
 
@@ -111,11 +179,11 @@ export default function MainLayout() {
         end={{ x: 1, y: 0 }}
         style={{ paddingTop: Platform.OS === 'web' ? 0 : 48 }}
       >
-      <View className="h-20 items-center justify-center">
+      <View className="h-20 items-center justify-center px-14">
         {nested ? (
           <Pressable
             className="absolute bottom-0 left-2 top-0 w-11 items-center justify-center"
-            onPress={() => router.replace(parentPath(pathname))}
+            onPress={() => router.replace(backPath())}
             accessibilityRole="button"
           >
             <ChevronLeft color={brand.onPrimary} size={24} strokeWidth={2} />
@@ -138,6 +206,7 @@ export default function MainLayout() {
             {headerName}
           </Text>
         </View>
+        {pathname === '/profile' ? <HelpButton color={brand.onPrimary} /> : null}
       </View>
       {onTeams ? (
         <HeaderLinks
@@ -166,7 +235,7 @@ export default function MainLayout() {
           const active = pathname.startsWith(tab.href);
           const color = active ? brand.primary : colors.muted;
           return (
-            <Pressable key={tab.href} className="flex-1 items-center" onPress={() => router.push(tab.href)}>
+            <Pressable key={tab.href} className="flex-1 items-center" onPress={() => openTab(tab.href)}>
               <Icon color={color} size={24} strokeWidth={2} />
               <Text className={active ? 'font-bold' : 'text-muted'} style={active ? { color } : undefined}>
                 {tab.label}

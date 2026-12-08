@@ -27,10 +27,15 @@ describe('site stack', () => {
     expect(config.CustomErrorResponses).toBeUndefined();
     expect(config.CacheBehaviors?.map((behavior) => behavior.PathPattern)).toEqual([
       ...HTTP_AREAS.map((area) => `/api/${area}*`),
+      '/api/csp-report',
       '/api/socket',
     ]);
+    // The CSP report origin is unsigned on purpose: browsers cannot hash a report body.
     const apiOrigins = config.Origins.filter(
-      (origin) => origin.S3OriginConfig === undefined && origin.OriginCustomHeaders === undefined,
+      (origin) =>
+        origin.S3OriginConfig === undefined &&
+        origin.OriginCustomHeaders === undefined &&
+        !JSON.stringify(origin.DomainName).includes('cspReport'),
     );
     expect(apiOrigins).toHaveLength(HTTP_AREAS.length);
     for (const origin of apiOrigins) {
@@ -44,6 +49,24 @@ describe('site stack', () => {
     expect(code).toContain('uri.substring(4)');
     expect(code).toContain("request.headers['x-viewer-authorization'] = { value: authorization.value }");
     expect(code).toContain("delete request.headers['x-viewer-authorization']");
+  });
+
+  it('serves index.html for app routes but leaves files and app-link files alone', () => {
+    const { site } = siteStackForTest();
+    const spa = Object.values(Template.fromStack(site).findResources('AWS::CloudFront::Function')).find(
+      (resource) => String(resource.Properties.Name ?? '').includes('SpaRewrite') ||
+        String(resource.Properties.FunctionConfig?.Comment ?? '').startsWith('Serve index.html'),
+    );
+    const handler = new Function(`${String(spa?.Properties.FunctionCode)}; return handler;`)() as (event: {
+      request: { uri: string };
+    }) => { uri?: string };
+    const rewrite = (uri: string): string | undefined => handler({ request: { uri } }).uri;
+
+    expect(rewrite('/invite/abc')).toBe('/index.html');
+    expect(rewrite('/schedule')).toBe('/index.html');
+    expect(rewrite('/manifest.json')).toBe('/manifest.json');
+    expect(rewrite('/.well-known/apple-app-site-association')).toBe('/.well-known/apple-app-site-association');
+    expect(rewrite('/.well-known/assetlinks.json')).toBe('/.well-known/assetlinks.json');
   });
 
   it('forwards socket connects to the WebSocket stage with the origin secret', () => {
@@ -79,9 +102,12 @@ describe('site stack', () => {
     const rules = acl.Properties.Rules;
     expect(rules.map((rule) => rule.Name)).toEqual([
       'PerAccessToken',
+      'PerAccessCookie',
       'PerAnonymousIp',
       'SocketConnectIp',
       'PerIpFlood',
+      'PerCalendarFeed',
+      'CalendarFeedIp',
     ]);
     expect(new Set(rules.map((rule) => rule.Priority)).size).toBe(rules.length);
 
@@ -91,6 +117,14 @@ describe('site stack', () => {
     const anonymousRule = JSON.stringify(rules.find((rule) => rule.Name === 'PerAnonymousIp')?.Statement);
     expect(anonymousRule).toContain('"SearchString":"/api/socket"');
     expect(anonymousRule).toContain('NotStatement');
+    expect(anonymousRule).toContain('"SearchString":"/api/schedule/feeds/"');
+    expect(anonymousRule).toContain('"IncludedCookies":["ts_access"]');
+    const cookieRule = JSON.stringify(rules.find((rule) => rule.Name === 'PerAccessCookie')?.Statement);
+    expect(cookieRule).toContain('"Cookie":{"Name":"ts_access"');
+    const feedRule = JSON.stringify(rules.find((rule) => rule.Name === 'PerCalendarFeed')?.Statement);
+    expect(feedRule).toContain('"UriPath"');
+    const floodRule = JSON.stringify(rules.find((rule) => rule.Name === 'PerIpFlood')?.Statement);
+    expect(floodRule).toContain('"SearchString":"/api/schedule/feeds/"');
   });
 
   it('sends a Content-Security-Policy that allows the media bucket and same-origin socket', () => {
@@ -104,6 +138,7 @@ describe('site stack', () => {
       Properties: {
         ResponseHeadersPolicyConfig: {
           SecurityHeadersConfig: { ContentSecurityPolicy: { ContentSecurityPolicy: unknown; Override: boolean } };
+          CustomHeadersConfig: { Items: { Header: string; Value: string }[] };
         };
       };
     };
@@ -117,6 +152,15 @@ describe('site stack', () => {
     expect(value).toContain('.s3.us-east-1.amazonaws.com');
     expect(value).not.toContain('unsafe-eval');
     expect(value).not.toMatch(/script-src[^;]*'unsafe-inline'/u);
+    expect(value).toContain('report-uri /api/csp-report');
+    expect(value).toContain('report-to csp');
+
+    const custom = Object.fromEntries(
+      policy.Properties.ResponseHeadersPolicyConfig.CustomHeadersConfig.Items.map((item) => [item.Header, item.Value]),
+    );
+    expect(custom['Reporting-Endpoints']).toBe('csp="/api/csp-report"');
+    expect(custom['Content-Security-Policy-Report-Only']).toContain("require-trusted-types-for 'script'");
+    expect(custom['Content-Security-Policy-Report-Only']).toContain('report-to csp');
   });
 
   it('lets only this distribution invoke the function URLs', () => {

@@ -36,8 +36,23 @@ export const REMINDERS_KEY = 'REMINDERS';
 /** `STRIPE_ACCOUNT#<accountId>` which team a connected Stripe account belongs to. */
 export const STRIPE_ACCOUNT_PREFIX = 'STRIPE_ACCOUNT#*';
 
+/** `ORG#<orgId>` an organization: admins, teams, invitations, plan, billing. */
+export const ORG_PREFIX = 'ORG#*';
+
+/** `FEED#<token>` which person a calendar feed link belongs to. */
+export const FEED_PREFIX = 'FEED#*';
+
+/** `STRIPE_CUSTOMER#<customerId>` which team a Stripe Billing customer pays for. */
+export const STRIPE_CUSTOMER_PREFIX = 'STRIPE_CUSTOMER#*';
+
+/** `FIXTURE#<fixtureId>` one game shared between two clubs. */
+export const FIXTURE_PREFIX = 'FIXTURE#*';
+
 /** `PAYMENT_REMINDERS` dated rows for dues reminders. */
 export const PAYMENT_REMINDERS_KEY = 'PAYMENT_REMINDERS';
+
+/** `WAIVER_REMINDERS` dated rows for waiver due-date reminders. */
+export const WAIVER_REMINDERS_KEY = 'WAIVER_REMINDERS';
 
 /** Which rows a function may read or write. */
 export type PartitionGrant = {

@@ -19,6 +19,8 @@ type Resources = {
     'socket',
     'fanout',
     'payments',
+    'billing',
+    'orgs',
   ];
   tableName: string;
   emailIndex: string;

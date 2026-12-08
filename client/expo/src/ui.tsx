@@ -2,7 +2,7 @@
  * Small form controls shared by the screens.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { ActivityIndicator, Animated, Platform, Pressable, ScrollView, type ScrollViewProps, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -50,6 +50,7 @@ export const Field = ({
   multiline,
   keyboardType,
   onSave,
+  hideLabel,
 }: {
   label: string;
   value: string;
@@ -59,9 +60,11 @@ export const Field = ({
   keyboardType?: 'default' | 'email-address' | 'phone-pad' | 'decimal-pad';
   /** Shown inside the field when the caller has something to store. */
   onSave?: () => void | Promise<void>;
+  /** Leaves the label off screen. It still names the field for screen readers. */
+  hideLabel?: boolean;
 }) => (
   <View className="mb-3">
-    <Text className="mb-1 text-sm text-muted">{label}</Text>
+    {hideLabel === true ? null : <Text className="mb-1 text-base text-muted">{label}</Text>}
     <View className={`flex-row rounded-xl border border-line bg-inset${multiline === true ? ' items-end' : ' items-center'}`}>
       <TextInput
         className={`min-w-0 flex-1 px-3 py-2 text-base text-ink${multiline === true ? ' min-h-24' : ''}`}
@@ -132,7 +135,7 @@ export const AutocompleteField = ({
 
   return (
     <View className="mb-3" style={{ zIndex: open ? 20 : 0 }}>
-      <Text className="mb-1 text-sm text-muted">{label}</Text>
+      <Text className="mb-1 text-base text-muted">{label}</Text>
       <View>
         <View className="flex-row items-center rounded-xl border border-line bg-inset">
           <TextInput
@@ -185,9 +188,9 @@ export const AutocompleteField = ({
                 setOpen(false);
               }}
             >
-              <Text className={choice.disabledReason !== undefined ? 'text-muted' : 'text-ink'}>{choice.label}</Text>
+              <Text className={`text-base${choice.disabledReason !== undefined ? ' text-muted' : ' text-ink'}`}>{choice.label}</Text>
               {choice.disabledReason !== undefined ? (
-                <Text className="text-xs text-muted">{choice.disabledReason}</Text>
+                <Text className="text-sm text-muted">{choice.disabledReason}</Text>
               ) : null}
             </Pressable>
           ))}
@@ -218,6 +221,47 @@ export const TimeZoneField = ({
     onPick={(choice) => onChange(choice.id)}
     onSave={onSave}
   />
+);
+
+/** A selectable pill. Use {@link equal} when the chip sits in an {@link EqualChipRow}. */
+export const Chip = ({
+  label,
+  selected,
+  onPress,
+  equal,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  equal?: boolean;
+}) => {
+  const { brand } = useApp();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      className={
+        equal
+          ? 'min-w-0 flex-1 items-center justify-center rounded-full border px-2 py-2'
+          : 'mb-2 mr-2 shrink-0 rounded-full border px-3 py-1'
+      }
+      style={{ borderColor: selected ? brand.primary : colors.line, backgroundColor: selected ? brand.primary : colors.paper }}
+      onPress={onPress}
+    >
+      <Text
+        className={equal ? 'text-center text-sm' : undefined}
+        numberOfLines={equal ? 2 : undefined}
+        style={{ color: selected ? brand.onPrimary : colors.ink }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+};
+
+/** Two (or few) chips in one row, each taking equal width. */
+export const EqualChipRow = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <View className={`flex-row gap-2${className !== undefined ? ` ${className}` : ''}`}>{children}</View>
 );
 
 export type ButtonTone = 'primary' | 'secondary' | 'danger';
@@ -279,7 +323,7 @@ export const Button = ({
 };
 
 export const ErrorText = ({ message }: { message: string | undefined }) =>
-  message === undefined ? null : <Text className="mb-2 text-danger">{message}</Text>;
+  message === undefined ? null : <Text className="mb-2 text-base text-danger">{message}</Text>;
 
 /**
  * Form submit control. Shows a loader on the button, then a confirmation or the thrown error.

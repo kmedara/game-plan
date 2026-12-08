@@ -3,6 +3,7 @@
  */
 
 import { displayNameSchema } from './display-name.js';
+import { pollSchema } from './chat.js';
 import { chargeCurrencySchema } from './payments.js';
 import { z } from './zod.js';
 
@@ -32,6 +33,15 @@ export const fanoutJobSchema = z.discriminatedUnion('type', [
     .strict(),
   z
     .object({
+      type: z.literal('signups_changed'),
+      teamId: z.string().min(1),
+      eventId: z.string().min(1),
+      occurrenceStartsAt: z.string().datetime(),
+      ...retryFields,
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal('event_moved'),
       teamId: z.string().min(1),
       eventId: z.string().min(1),
@@ -49,7 +59,14 @@ export const fanoutJobSchema = z.discriminatedUnion('type', [
       title: z.string().min(1).max(200),
       occurrenceStartsAt: z.string().datetime(),
       location: z.string().max(500).optional(),
-      kind: z.enum(['evening', 'hour']),
+      /**
+       * `evening` is the day before at `hour` (local); `before` is `minutes`
+       * ahead of the start. `hour` is the old one-hour-before job, still
+       * accepted so queued jobs from before the change deliver.
+       */
+      kind: z.enum(['evening', 'before', 'hour']),
+      hour: z.number().int().min(0).max(23).optional(),
+      minutes: z.number().int().min(1).max(24 * 60).optional(),
       userIds: userIdsSchema,
       attempt: retryFields.attempt,
     })
@@ -68,6 +85,17 @@ export const fanoutJobSchema = z.discriminatedUnion('type', [
       body: z.string().max(8_000),
       createdAt: z.string().min(1),
       attachmentKeys: z.array(z.string().min(1).max(512)).optional(),
+      poll: pollSchema.optional(),
+      ...retryFields,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('poll_updated'),
+      chatId: z.string().min(1),
+      messageId: z.string().min(1),
+      counts: z.record(z.string(), z.number().int().min(0)),
+      voters: z.number().int().min(0),
       ...retryFields,
     })
     .strict(),
@@ -89,6 +117,18 @@ export const fanoutJobSchema = z.discriminatedUnion('type', [
       title: z.string().min(1).max(200),
       amountCents: z.number().int().min(0),
       currency: chargeCurrencySchema,
+      dueDate: z.string().min(1),
+      kind: z.enum(['upcoming', 'due', 'overdue']),
+      userIds: userIdsSchema,
+      attempt: retryFields.attempt,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('waiver_reminder'),
+      teamId: z.string().min(1),
+      waiverId: z.string().min(1),
+      title: z.string().min(1).max(200),
       dueDate: z.string().min(1),
       kind: z.enum(['upcoming', 'due', 'overdue']),
       userIds: userIdsSchema,

@@ -10,14 +10,23 @@ import {
   handleCreateGuardianInvite,
   handleRemoveGuardianLink,
 } from './guardians.js';
+import { handleDeleteAccount } from './delete-account.js';
 import { handleLogin } from './login.js';
 import { handleLogout } from './logout.js';
 import { handleMe } from './me.js';
-import { handleOAuthCallback, handleOAuthLogin, handleOAuthLogout } from './oauth.js';
+import { handleListMedical, handlePutMedical } from './medical.js';
+import {
+  handleOAuthCallback,
+  handleOAuthLogin,
+  handleOAuthLogout,
+  handleOAuthProviders,
+} from './oauth.js';
 import { handleOAuthExchange } from './oauth-exchange.js';
+import { handleGetPreferences, handleUpdatePreferences } from './preferences.js';
 import { handleRefresh } from './refresh.js';
 import { handleRegister } from './register.js';
 import { handleSocketTicket } from './socket-ticket.js';
+import { handleSupportRequest } from './support.js';
 import { handleUpdateProfile } from './update-profile.js';
 
 export {
@@ -25,18 +34,25 @@ export {
   handleCompleteProfile,
   handleConfirmRegistration,
   handleCreateGuardianInvite,
+  handleDeleteAccount,
+  handleGetPreferences,
   handleLogin,
+  handleListMedical,
   handleLogout,
   handleMe,
   handleOAuthCallback,
   handleOAuthExchange,
   handleOAuthLogin,
   handleOAuthLogout,
+  handleOAuthProviders,
+  handlePutMedical,
   handleRefresh,
   handleRegister,
   handleRemoveGuardianLink,
   handleResendConfirmation,
   handleSocketTicket,
+  handleSupportRequest,
+  handleUpdatePreferences,
   handleUpdateProfile,
 };
 
@@ -49,7 +65,9 @@ export const httpRoutes: readonly HttpRoute[] = [
   handleRefresh,
   handleLogout,
   handleMe,
+  handleDeleteAccount,
   handleSocketTicket,
+  handleOAuthProviders,
   handleOAuthLogin,
   handleOAuthCallback,
   handleOAuthLogout,
@@ -59,4 +77,9 @@ export const httpRoutes: readonly HttpRoute[] = [
   handleAcceptGuardianInvite,
   handleRemoveGuardianLink,
   handleUpdateProfile,
+  handleGetPreferences,
+  handleUpdatePreferences,
+  handleListMedical,
+  handlePutMedical,
+  handleSupportRequest,
 ];
