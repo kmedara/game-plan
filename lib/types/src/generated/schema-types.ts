@@ -25,6 +25,101 @@ export type AcceptFixtureBody = {
 
 export type AccountKind = 'adult' | 'minor';
 
+export type AddAlbumItemBody = {
+  objectKey: string;
+  durationSeconds?: number;
+  width?: number;
+  height?: number;
+}
+
+export type AddOrgAdminBody = {
+  email: string;
+}
+
+export type AlbumContentType =
+  | 'image/jpeg'
+  | 'image/png'
+  | 'image/webp'
+  | 'image/gif'
+  | 'image/avif'
+  | 'video/mp4'
+  | 'video/quicktime'
+  | 'video/webm';
+
+export type AlbumItemKind = 'photo' | 'video';
+
+export type AlbumItem = {
+  itemId: string;
+  teamId: string;
+  objectKey: string;
+  kind: 'photo' | 'video';
+  contentType:
+    | 'image/jpeg'
+    | 'image/png'
+    | 'image/webp'
+    | 'image/gif'
+    | 'image/avif'
+    | 'video/mp4'
+    | 'video/quicktime'
+    | 'video/webm';
+  bytes: number;
+  durationSeconds?: number;
+  width?: number;
+  height?: number;
+  uploadedBy: string;
+  createdAt: string;
+}
+
+export type AlbumListQuery = {
+  cursor?: string;
+}
+
+export type AlbumPage = {
+  teamId: string;
+  items: {
+    itemId: string;
+    teamId: string;
+    objectKey: string;
+    kind: 'photo' | 'video';
+    contentType:
+      | 'image/jpeg'
+      | 'image/png'
+      | 'image/webp'
+      | 'image/gif'
+      | 'image/avif'
+      | 'video/mp4'
+      | 'video/quicktime'
+      | 'video/webm';
+    bytes: number;
+    durationSeconds?: number;
+    width?: number;
+    height?: number;
+    uploadedBy: string;
+    createdAt: string;
+  }[];
+  usedBytes: number;
+  cursor?: string;
+}
+
+export type AlbumUploadBody = {
+  contentType:
+    | 'image/jpeg'
+    | 'image/png'
+    | 'image/webp'
+    | 'image/gif'
+    | 'image/avif'
+    | 'video/mp4'
+    | 'video/quicktime'
+    | 'video/webm';
+  contentLength: number;
+  durationSeconds?: number;
+}
+
+export type AlbumUploadResponse = {
+  uploadUrl: string;
+  objectKey: string;
+}
+
 export type ApprovedJoinRequest = {
   teamId: string;
   userId: string;
@@ -47,6 +142,24 @@ export type AssignRoleBody = {
 export type AuthUser = {
   userId: string;
   email?: string;
+}
+
+export type BillingInterval = 'month' | 'year';
+
+export type BillingPortalBody = {
+  returnTo?: 'app' | 'web';
+}
+
+export type BillingReturnQuery = {
+  to: 'app' | 'web';
+  result: 'subscribed' | 'cancel' | 'portal';
+  teamId?: string;
+  orgId?: string;
+}
+
+export type CalendarFeed = {
+  url: string;
+  webcalUrl: string;
 }
 
 export type CarpoolClaimBody = {
@@ -183,6 +296,25 @@ export type ChatMessage = {
   body: string;
   attachmentKeys?: string[];
   createdAt: string;
+  poll?: {
+    question: string;
+    /**
+     * @maxItems 10
+     */
+    options: {
+      id: string;
+      text: string;
+    }[];
+    multiple: boolean;
+    closesAt?: string;
+  };
+  pollTally?: {
+    counts: {
+      [k: string]: number;
+    };
+    voters: number;
+    mine: string[];
+  };
 }
 
 export type ChatParticipant = {
@@ -201,9 +333,17 @@ export type ChatSummary = {
   createdAt: string;
 }
 
+export type ClaimSignupBody = {
+  eventId: string;
+  occurrenceStartsAt: string;
+  slotId: string;
+  forUserId?: string;
+}
+
 export type CompleteProfileBody = {
-  birthday: string;
-  displayName?: string;
+  birthday?: string;
+  firstName: string;
+  lastName: string;
 }
 
 export type ConfirmationRequired = {
@@ -231,7 +371,7 @@ export type CreateChargeBody = {
 
 export type CreateEventBody = {
   eventType: 'practice' | 'game' | 'meeting' | 'other';
-  title: string;
+  title?: string;
   startsAt: string;
   endsAt?: string;
   location?: string;
@@ -257,6 +397,20 @@ export type CreateInviteBody = {
   role?: 'team_admin' | 'coach' | 'player' | 'parent';
 }
 
+export type CreateOrgBody = {
+  name: string;
+}
+
+export type CreatePollBody = {
+  question: string;
+  /**
+   * @maxItems 10
+   */
+  options: string[];
+  multiple?: boolean;
+  closesAt?: string;
+}
+
 export type CreatePrivateChatBody = {
   /**
    * @minItems 1
@@ -274,6 +428,32 @@ export type CreateTeamBody = {
 export type CreateTeamChannelBody = {
   teamId: string;
   name: string;
+}
+
+export type CreateWaiverBody = {
+  title: string;
+  body: string;
+  /**
+   * @minItems 1
+   * @maxItems 4
+   */
+  audience?: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
+  dueDate?: string;
+}
+
+export type CreateWaiverFromTemplateBody = {
+  templateId: string;
+  dueDate?: string;
+}
+
+export type CreateWaiverTemplateBody = {
+  title: string;
+  body: string;
+  /**
+   * @minItems 1
+   * @maxItems 4
+   */
+  audience?: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
 }
 
 export type DevicePlatform = 'ios' | 'android' | 'web';
@@ -299,6 +479,12 @@ export type Due = {
 }
 
 export type DueStatus = 'unpaid' | 'pending' | 'paid' | 'paid_offline' | 'waived' | 'refunded';
+
+export type EmergencyContact = {
+  name: string;
+  phone: string;
+  relation?: string;
+}
 
 export type ErrorBody = {
   error: string;
@@ -368,6 +554,17 @@ export type FanoutJob =
       attempt?: number;
     }
   | {
+      type: 'signups_changed';
+      teamId: string;
+      eventId: string;
+      occurrenceStartsAt: string;
+      /**
+       * @minItems 1
+       */
+      userIds?: [string, ...string[]];
+      attempt?: number;
+    }
+  | {
       type: 'event_moved';
       teamId: string;
       eventId: string;
@@ -387,7 +584,9 @@ export type FanoutJob =
       title: string;
       occurrenceStartsAt: string;
       location?: string;
-      kind: 'evening' | 'hour';
+      kind: 'evening' | 'before' | 'hour';
+      hour?: number;
+      minutes?: number;
       /**
        * @minItems 1
        */
@@ -404,6 +603,32 @@ export type FanoutJob =
       body: string;
       createdAt: string;
       attachmentKeys?: string[];
+      poll?: {
+        question: string;
+        /**
+         * @maxItems 10
+         */
+        options: {
+          id: string;
+          text: string;
+        }[];
+        multiple: boolean;
+        closesAt?: string;
+      };
+      /**
+       * @minItems 1
+       */
+      userIds?: [string, ...string[]];
+      attempt?: number;
+    }
+  | {
+      type: 'poll_updated';
+      chatId: string;
+      messageId: string;
+      counts: {
+        [k: string]: number;
+      };
+      voters: number;
       /**
        * @minItems 1
        */
@@ -429,6 +654,19 @@ export type FanoutJob =
       title: string;
       amountCents: number;
       currency: 'usd' | 'cad' | 'eur' | 'gbp' | 'aud';
+      dueDate: string;
+      kind: 'upcoming' | 'due' | 'overdue';
+      /**
+       * @minItems 1
+       */
+      userIds: [string, ...string[]];
+      attempt?: number;
+    }
+  | {
+      type: 'waiver_reminder';
+      teamId: string;
+      waiverId: string;
+      title: string;
       dueDate: string;
       kind: 'upcoming' | 'due' | 'overdue';
       /**
@@ -511,6 +749,8 @@ export type GuardianLink = {
   email?: string;
 }
 
+export type HttpsUrl = string;
+
 export type InvitePreview = {
   code: string;
   teamId: string;
@@ -557,6 +797,7 @@ export type LineupBody = {
     userId: string;
     position: string;
   }[];
+  version?: number;
 }
 
 export type LineupQuery = {
@@ -572,6 +813,7 @@ export type LineupResponse = {
     userId: string;
     position: string;
   }[];
+  version?: number;
 }
 
 export type LineupSlot = {
@@ -582,6 +824,115 @@ export type LineupSlot = {
 export type LoginBody = {
   email: string;
   password: string;
+}
+
+export type MedicalInfoBody = {
+  allergies?: string;
+  conditions?: string;
+  medications?: string;
+  notes?: string;
+  insurance?: string;
+  /**
+   * @maxItems 4
+   */
+  emergencyContacts: {
+    name: string;
+    phone: string;
+    relation?: string;
+  }[];
+}
+
+export type MedicalInfo = {
+  allergies?: string;
+  conditions?: string;
+  medications?: string;
+  notes?: string;
+  insurance?: string;
+  /**
+   * @maxItems 4
+   */
+  emergencyContacts: {
+    name: string;
+    phone: string;
+    relation?: string;
+  }[];
+  userId: string;
+  updatedAt?: string;
+}
+
+export type MedicalPeople = {
+  people: {
+    userId: string;
+    displayName: string;
+    accountKind: 'adult' | 'minor';
+    canEdit: boolean;
+    info: {
+      allergies?: string;
+      conditions?: string;
+      medications?: string;
+      notes?: string;
+      insurance?: string;
+      /**
+       * @maxItems 4
+       */
+      emergencyContacts: {
+        name: string;
+        phone: string;
+        relation?: string;
+      }[];
+      userId: string;
+      updatedAt?: string;
+    };
+  }[];
+}
+
+export type MedicalPerson = {
+  userId: string;
+  displayName: string;
+  accountKind: 'adult' | 'minor';
+  canEdit: boolean;
+  info: {
+    allergies?: string;
+    conditions?: string;
+    medications?: string;
+    notes?: string;
+    insurance?: string;
+    /**
+     * @maxItems 4
+     */
+    emergencyContacts: {
+      name: string;
+      phone: string;
+      relation?: string;
+    }[];
+    userId: string;
+    updatedAt?: string;
+  };
+}
+
+export type MemberMedical = {
+  info: {
+    allergies?: string;
+    conditions?: string;
+    medications?: string;
+    notes?: string;
+    insurance?: string;
+    /**
+     * @maxItems 4
+     */
+    emergencyContacts: {
+      name: string;
+      phone: string;
+      relation?: string;
+    }[];
+    userId: string;
+    updatedAt?: string;
+  };
+  guardians: {
+    userId: string;
+    displayName: string;
+    phoneNumber?: string;
+  }[];
 }
 
 export type MessageHistoryQuery = {
@@ -599,6 +950,25 @@ export type MessagePage = {
     body: string;
     attachmentKeys?: string[];
     createdAt: string;
+    poll?: {
+      question: string;
+      /**
+       * @maxItems 10
+       */
+      options: {
+        id: string;
+        text: string;
+      }[];
+      multiple: boolean;
+      closesAt?: string;
+    };
+    pollTally?: {
+      counts: {
+        [k: string]: number;
+      };
+      voters: number;
+      mine: string[];
+    };
   }[];
   cursor?: string;
 }
@@ -637,6 +1007,38 @@ export type MyDues = {
   }[];
 }
 
+export type MyWaiver = {
+  teamId: string;
+  teamName?: string;
+  waiverId: string;
+  memberId: string;
+  memberName?: string;
+  title: string;
+  body: string;
+  version: number;
+  dueDate?: string;
+  status: 'signed' | 'outdated' | 'missing';
+  signedAt?: string;
+  canSign: boolean;
+}
+
+export type MyWaivers = {
+  waivers: {
+    teamId: string;
+    teamName?: string;
+    waiverId: string;
+    memberId: string;
+    memberName?: string;
+    title: string;
+    body: string;
+    version: number;
+    dueDate?: string;
+    status: 'signed' | 'outdated' | 'missing';
+    signedAt?: string;
+    canSign: boolean;
+  }[];
+}
+
 export type OauthExchangeBody = {
   code: string;
 }
@@ -648,6 +1050,8 @@ export type OauthExchangeResponse = {
     userId: string;
     email: string;
     displayName: string;
+    firstName?: string;
+    lastName?: string;
     accountKind: 'adult' | 'minor';
     birthday?: string;
     photoKey?: string;
@@ -660,8 +1064,95 @@ export type OauthExchangeResponse = {
 
 export type OauthNext = 'teams' | 'complete-profile';
 
+export type OauthProviders = {
+  providers: ('apple' | 'google' | 'facebook')[];
+}
+
 export type OccurrenceTarget = {
   occurrenceStartsAt: string;
+}
+
+export type OrgAnnouncementBody = {
+  body: string;
+  /**
+   * @maxItems 200
+   */
+  teamIds?: string[];
+}
+
+export type OrgCheckoutBody = {
+  interval: 'month' | 'year';
+  returnTo?: 'app' | 'web';
+}
+
+export type OrgDetail = {
+  orgId: string;
+  name: string;
+  ownerId: string;
+  isOwner: boolean;
+  teamCount: number;
+  plan: {
+    tier: 'free' | 'premium' | 'organization';
+    status: 'active' | 'trialing' | 'past_due' | 'canceled';
+    interval?: 'month' | 'year';
+    currentPeriodEnd?: string;
+    cancelAtPeriodEnd?: boolean;
+    orgId?: string;
+  };
+  admins: {
+    userId: string;
+    displayName: string;
+  }[];
+  teams: {
+    teamId: string;
+    name: string;
+    sport?: string;
+    memberCount: number;
+    pending: boolean;
+  }[];
+  extraTeams: number;
+}
+
+export type OrgList = {
+  orgs: {
+    orgId: string;
+    name: string;
+    ownerId: string;
+    isOwner: boolean;
+    teamCount: number;
+    plan: {
+      tier: 'free' | 'premium' | 'organization';
+      status: 'active' | 'trialing' | 'past_due' | 'canceled';
+      interval?: 'month' | 'year';
+      currentPeriodEnd?: string;
+      cancelAtPeriodEnd?: boolean;
+      orgId?: string;
+    };
+  }[];
+}
+
+export type OrgSummary = {
+  orgId: string;
+  name: string;
+  ownerId: string;
+  isOwner: boolean;
+  teamCount: number;
+  plan: {
+    tier: 'free' | 'premium' | 'organization';
+    status: 'active' | 'trialing' | 'past_due' | 'canceled';
+    interval?: 'month' | 'year';
+    currentPeriodEnd?: string;
+    cancelAtPeriodEnd?: boolean;
+    orgId?: string;
+  };
+}
+
+export type OrgTeam = {
+  teamId: string;
+  name: string;
+  sport?: string;
+  memberCount: number;
+  pending: boolean;
 }
 
 export type PaymentAccount = {
@@ -685,6 +1176,8 @@ export type PaymentReturnQuery = {
   result: 'success' | 'cancel' | 'onboarded' | 'refresh';
   teamId?: string;
 }
+
+export type PersonName = string;
 
 export type PhoneNumber = string;
 
@@ -726,6 +1219,43 @@ export type PlaceSuggestion = {
   secondaryText?: string;
 }
 
+export type PlanStatus = 'active' | 'trialing' | 'past_due' | 'canceled';
+
+export type PlanTier = 'free' | 'premium' | 'organization';
+
+export type Poll = {
+  question: string;
+  /**
+   * @maxItems 10
+   */
+  options: {
+    id: string;
+    text: string;
+  }[];
+  multiple: boolean;
+  closesAt?: string;
+}
+
+export type PollTally = {
+  counts: {
+    [k: string]: number;
+  };
+  voters: number;
+  mine: string[];
+}
+
+export type PollVoteBody = {
+  /**
+   * @maxItems 10
+   */
+  optionIds: string[];
+}
+
+export type Preferences = {
+  reminderEveningHour: (17 | 18 | 19 | 20 | 21) | null;
+  reminderLeadMinutes: (15 | 30 | 60 | 120) | null;
+}
+
 export type PresignDownloadQuery = {
   objectKey: string;
   chatId?: string;
@@ -754,6 +1284,23 @@ export type ProposeFixtureBody = {
   teamId: string;
 }
 
+export type PutSignupsBody = {
+  eventId: string;
+  occurrenceStartsAt: string;
+  /**
+   * @maxItems 12
+   */
+  slots: {
+    slotId?: string;
+    label: string;
+    capacity: number;
+  }[];
+}
+
+export type RecordPaperWaiverBody = {
+  signerName: string;
+}
+
 export type RecurrenceRule = {
   frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
   interval?: number;
@@ -769,7 +1316,8 @@ export type RefreshBody = {
 export type RegisterBody = {
   email: string;
   password: string;
-  displayName: string;
+  firstName: string;
+  lastName: string;
   birthday: string;
 }
 
@@ -794,6 +1342,9 @@ export type RolePermissionsResponse = {
       | 'manage_events'
       | 'create_team_channels'
       | 'manage_payments'
+      | 'manage_waivers'
+      | 'manage_billing'
+      | 'view_medical_info'
     )[];
   }[];
 }
@@ -809,6 +1360,9 @@ export type RolePermissions = {
     | 'manage_events'
     | 'create_team_channels'
     | 'manage_payments'
+    | 'manage_waivers'
+    | 'manage_billing'
+    | 'view_medical_info'
   )[];
 }
 
@@ -889,7 +1443,14 @@ export type SearchTeamDirectoryQuery = {
 }
 
 export type SearchUsersQuery = {
-  email: string;
+  q: string;
+}
+
+export type SendInviteBody = {
+  channel: 'email' | 'text';
+  to: string;
+  role?: 'team_admin' | 'coach' | 'player' | 'parent';
+  locale?: 'en' | 'es';
 }
 
 export type SendMessageBody = {
@@ -897,27 +1458,24 @@ export type SendMessageBody = {
   /**
    * @maxItems 10
    */
-  attachmentKeys?:
-    | []
-    | [string]
-    | [string, string]
-    | [string, string, string]
-    | [string, string, string, string]
-    | [string, string, string, string, string]
-    | [string, string, string, string, string, string]
-    | [string, string, string, string, string, string, string]
-    | [string, string, string, string, string, string, string, string]
-    | [string, string, string, string, string, string, string, string, string]
-    | [string, string, string, string, string, string, string, string, string, string];
+  attachmentKeys?: string[];
+}
+
+export type SentInvite = {
+  channel: 'email' | 'text';
+  code: string;
+  role: 'team_admin' | 'coach' | 'player' | 'parent';
 }
 
 export type SessionTokens = {
-  accessToken: string;
+  accessToken?: string;
   expiresIn: number;
   user: {
     userId: string;
     email: string;
     displayName: string;
+    firstName?: string;
+    lastName?: string;
     accountKind: 'adult' | 'minor';
     birthday?: string;
     photoKey?: string;
@@ -927,12 +1485,86 @@ export type SessionTokens = {
   refreshToken?: string;
 }
 
+export type SignupClaim = {
+  userId: string;
+  displayName?: string;
+  claimedBy: string;
+}
+
+export type SignupSlotInput = {
+  slotId?: string;
+  label: string;
+  capacity: number;
+}
+
+export type SignupSlot = {
+  slotId: string;
+  label: string;
+  capacity: number;
+  claims: {
+    userId: string;
+    displayName?: string;
+    claimedBy: string;
+  }[];
+}
+
+export type SignupsQuery = {
+  eventId: string;
+  occurrenceStartsAt: string;
+}
+
+export type SignupsResponse = {
+  eventId: string;
+  occurrenceStartsAt: string;
+  slots: {
+    slotId: string;
+    label: string;
+    capacity: number;
+    claims: {
+      userId: string;
+      displayName?: string;
+      claimedBy: string;
+    }[];
+  }[];
+}
+
+export type SignWaiverBody = {
+  version: number;
+  signerName: string;
+  agree: true;
+}
+
+export type SocialProvider = 'apple' | 'google' | 'facebook';
+
 export type SocketTicket = {
   ticket: string;
   expiresIn: number;
 }
 
 export type Sport = string;
+
+export type SupportRequestBody = {
+  subject: string;
+  message: string;
+}
+
+export type TeamBilling = {
+  teamId: string;
+  plan: {
+    tier: 'free' | 'premium' | 'organization';
+    status: 'active' | 'trialing' | 'past_due' | 'canceled';
+    interval?: 'month' | 'year';
+    currentPeriodEnd?: string;
+    cancelAtPeriodEnd?: boolean;
+    orgId?: string;
+  };
+  hasBillingAccount: boolean;
+}
+
+export type TeamCheckoutBody = {
+  interval: 'month' | 'year';
+  returnTo?: 'app' | 'web';
+}
 
 export type TeamDirectoryHit = {
   teamId: string;
@@ -994,6 +1626,38 @@ export type TeamList = {
     positions?: string[];
     defaultChatId?: string;
     createdAt?: string;
+    plan?: {
+      tier: 'free' | 'premium' | 'organization';
+      status: 'active' | 'trialing' | 'past_due' | 'canceled';
+      interval?: 'month' | 'year';
+      currentPeriodEnd?: string;
+      cancelAtPeriodEnd?: boolean;
+      orgId?: string;
+    };
+  }[];
+}
+
+export type TeammateMatch = {
+  userId: string;
+  displayName: string;
+  firstName?: string;
+  lastName?: string;
+  /**
+   * @minItems 1
+   */
+  teamIds: [string, ...string[]];
+}
+
+export type TeammateSearchResult = {
+  users: {
+    userId: string;
+    displayName: string;
+    firstName?: string;
+    lastName?: string;
+    /**
+     * @minItems 1
+     */
+    teamIds: [string, ...string[]];
   }[];
 }
 
@@ -1051,6 +1715,18 @@ export type TeamMember = {
   hasGuardian?: boolean;
 }
 
+export type TeamOrgStatus = {
+  org?: {
+    orgId: string;
+    name: string;
+  };
+  invites: {
+    orgId: string;
+    name: string;
+  }[];
+  refundedCents?: number;
+}
+
 export type TeamPermission =
   | 'manage_permissions'
   | 'manage_team_settings'
@@ -1059,7 +1735,19 @@ export type TeamPermission =
   | 'assign_roles'
   | 'manage_events'
   | 'create_team_channels'
-  | 'manage_payments';
+  | 'manage_payments'
+  | 'manage_waivers'
+  | 'manage_billing'
+  | 'view_medical_info';
+
+export type TeamPlan = {
+  tier: 'free' | 'premium' | 'organization';
+  status: 'active' | 'trialing' | 'past_due' | 'canceled';
+  interval?: 'month' | 'year';
+  currentPeriodEnd?: string;
+  cancelAtPeriodEnd?: boolean;
+  orgId?: string;
+}
 
 export type TeamRole = 'team_admin' | 'coach' | 'player' | 'parent';
 
@@ -1085,6 +1773,14 @@ export type TeamSummary = {
   positions?: string[];
   defaultChatId?: string;
   createdAt?: string;
+  plan?: {
+    tier: 'free' | 'premium' | 'organization';
+    status: 'active' | 'trialing' | 'past_due' | 'canceled';
+    interval?: 'month' | 'year';
+    currentPeriodEnd?: string;
+    cancelAtPeriodEnd?: boolean;
+    orgId?: string;
+  };
 }
 
 export type TeamTheme = {
@@ -1130,8 +1826,17 @@ export type UpdateFixtureBody = {
   longitude?: number | null;
 }
 
+export type UpdateOrgBody = {
+  name: string;
+}
+
 export type UpdatePositionsBody = {
   positions: string[];
+}
+
+export type UpdatePreferencesBody = {
+  reminderEveningHour?: (17 | 18 | 19 | 20 | 21) | null;
+  reminderLeadMinutes?: (15 | 30 | 60 | 120) | null;
 }
 
 export type UpdateProfileBody = {
@@ -1155,6 +1860,9 @@ export type UpdateRolePermissionsBody = {
         | 'manage_events'
         | 'create_team_channels'
         | 'manage_payments'
+        | 'manage_waivers'
+        | 'manage_billing'
+        | 'view_medical_info'
       )[];
     },
     ...{
@@ -1168,6 +1876,9 @@ export type UpdateRolePermissionsBody = {
         | 'manage_events'
         | 'create_team_channels'
         | 'manage_payments'
+        | 'manage_waivers'
+        | 'manage_billing'
+        | 'view_medical_info'
       )[];
     }[]
   ];
@@ -1197,12 +1908,36 @@ export type UpdateTeamTheme = {
   chatBackgroundOverlay?: ('dark' | 'light' | 'none') | null;
 }
 
+export type UpdateWaiverBody = {
+  title?: string;
+  body?: string;
+  /**
+   * @minItems 1
+   * @maxItems 4
+   */
+  audience?: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
+  dueDate?: string | null;
+  archived?: boolean;
+}
+
+export type UpdateWaiverTemplateBody = {
+  title?: string;
+  body?: string;
+  /**
+   * @minItems 1
+   * @maxItems 4
+   */
+  audience?: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
+}
+
 export type UploadImageType = 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif' | 'image/avif';
 
 export type UserProfile = {
   userId: string;
   email: string;
   displayName: string;
+  firstName?: string;
+  lastName?: string;
   accountKind: 'adult' | 'minor';
   birthday?: string;
   photoKey?: string;
@@ -1213,6 +1948,171 @@ export type UserProfile = {
 export type UserSearchPolicy = {
   adultsOnly: boolean;
 }
+
+export type WaiverDetail = {
+  waiver: {
+    teamId: string;
+    waiverId: string;
+    title: string;
+    body: string;
+    version: number;
+    /**
+     * @minItems 1
+     */
+    audience: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
+    dueDate?: string;
+    archived: boolean;
+    orgId?: string;
+    templateId?: string;
+    createdBy: string;
+    createdAt: string;
+    updatedAt: string;
+    totals: {
+      members: number;
+      signed: number;
+      missing: number;
+    };
+  };
+  members: {
+    memberId: string;
+    memberName?: string;
+    accountKind?: 'adult' | 'minor';
+    status: 'signed' | 'outdated' | 'missing';
+    signedVersion?: number;
+    signedAt?: string;
+    signerName?: string;
+    method?: 'electronic' | 'paper';
+    canSignInApp: boolean;
+  }[];
+}
+
+export type WaiverList = {
+  teamId: string;
+  waivers: {
+    teamId: string;
+    waiverId: string;
+    title: string;
+    body: string;
+    version: number;
+    /**
+     * @minItems 1
+     */
+    audience: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
+    dueDate?: string;
+    archived: boolean;
+    orgId?: string;
+    templateId?: string;
+    createdBy: string;
+    createdAt: string;
+    updatedAt: string;
+    totals: {
+      members: number;
+      signed: number;
+      missing: number;
+    };
+  }[];
+}
+
+export type WaiverMember = {
+  memberId: string;
+  memberName?: string;
+  accountKind?: 'adult' | 'minor';
+  status: 'signed' | 'outdated' | 'missing';
+  signedVersion?: number;
+  signedAt?: string;
+  signerName?: string;
+  method?: 'electronic' | 'paper';
+  canSignInApp: boolean;
+}
+
+export type WaiverMemberStatus = 'signed' | 'outdated' | 'missing';
+
+export type WaiverPdfLink = {
+  ticket: string;
+  expiresIn: number;
+}
+
+export type Waiver = {
+  teamId: string;
+  waiverId: string;
+  title: string;
+  body: string;
+  version: number;
+  /**
+   * @minItems 1
+   */
+  audience: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
+  dueDate?: string;
+  archived: boolean;
+  orgId?: string;
+  templateId?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  totals: {
+    members: number;
+    signed: number;
+    missing: number;
+  };
+}
+
+export type WaiverSignatureMethod = 'electronic' | 'paper';
+
+export type WaiverSignature = {
+  teamId: string;
+  waiverId: string;
+  memberId: string;
+  version: number;
+  title: string;
+  body: string;
+  textHash: string;
+  method: 'electronic' | 'paper';
+  relationship: 'self' | 'guardian' | 'staff';
+  signerName: string;
+  signedBy: string;
+  signedAt: string;
+}
+
+export type WaiverSignerRelationship = 'self' | 'guardian' | 'staff';
+
+export type WaiverTemplateList = {
+  orgId?: string;
+  templates: {
+    orgId: string;
+    templateId: string;
+    title: string;
+    body: string;
+    /**
+     * @minItems 1
+     */
+    audience: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
+    createdBy: string;
+    createdAt: string;
+    updatedAt: string;
+  }[];
+}
+
+export type WaiverTemplate = {
+  orgId: string;
+  templateId: string;
+  title: string;
+  body: string;
+  /**
+   * @minItems 1
+   */
+  audience: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type WaiverTotals = {
+  members: number;
+  signed: number;
+  missing: number;
+}
+
+export type WebcalUrl = string;
 
 export const ACCOUNT_KINDS = ["adult", "minor"] as const;
 
@@ -1232,16 +2132,24 @@ export const RSVP_STATUSES = ["going", "not_going", "maybe"] as const;
 
 export const TEAM_ROLES = ["team_admin", "coach", "player", "parent"] as const;
 
-export const TEAM_PERMISSIONS = ["manage_permissions", "manage_team_settings", "invite_members", "approve_join_requests", "assign_roles", "manage_events", "create_team_channels", "manage_payments"] as const;
+export const TEAM_PERMISSIONS = ["manage_permissions", "manage_team_settings", "invite_members", "approve_join_requests", "assign_roles", "manage_events", "create_team_channels", "manage_payments", "manage_waivers", "manage_billing", "view_medical_info"] as const;
 
 export const DEFAULT_ROLE_PERMISSIONS = {
-  team_admin: ["manage_permissions", "manage_team_settings", "invite_members", "approve_join_requests", "assign_roles", "manage_events", "create_team_channels", "manage_payments"],
-  coach: [],
+  team_admin: ["manage_permissions", "manage_team_settings", "invite_members", "approve_join_requests", "assign_roles", "manage_events", "create_team_channels", "manage_payments", "manage_waivers", "manage_billing", "view_medical_info"],
+  coach: ["view_medical_info"],
   parent: [],
   player: [],
 } as const;
 
 export const MAX_UPLOAD_BYTES = 15728640;
+
+export const MAX_ALBUM_VIDEO_BYTES = 1073741824;
+
+export const UPLOAD_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"] as const;
+
+export const UPLOAD_VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"] as const;
+
+export const ALBUM_ITEM_KINDS = ["photo", "video"] as const;
 
 export const CHARGE_CURRENCIES = ["usd", "cad", "eur", "gbp", "aud"] as const;
 
@@ -1254,3 +2162,45 @@ export const MAX_CHARGE_CENTS = 1000000;
 export const MAX_CHARGE_MEMBERS = 200;
 
 export const PAYMENT_RETURN_TARGETS = ["app", "web"] as const;
+
+export const PLAN_TIERS = ["free", "premium", "organization"] as const;
+
+export const PLAN_STATUSES = ["active", "trialing", "past_due", "canceled"] as const;
+
+export const BILLING_INTERVALS = ["month", "year"] as const;
+
+export const BILLING_RETURN_TARGETS = ["app", "web"] as const;
+
+export const REMINDER_EVENING_HOURS = [17, 18, 19, 20, 21] as const;
+
+export const REMINDER_LEAD_MINUTES = [15, 30, 60, 120] as const;
+
+export const DEFAULT_EVENING_HOUR = 18;
+
+export const DEFAULT_LEAD_MINUTES = 60;
+
+export const MAX_EMERGENCY_CONTACTS = 4;
+
+export const MAX_SIGNUP_SLOTS = 12;
+
+export const MAX_SIGNUP_CAPACITY = 20;
+
+export const MAX_POLL_OPTIONS = 10;
+
+export const ORG_INCLUDED_TEAMS = 5;
+
+export const MAX_ORG_TEAMS = 200;
+
+export const MAX_ORG_ADMINS = 20;
+
+export const WAIVER_SIGNATURE_METHODS = ["electronic", "paper"] as const;
+
+export const WAIVER_SIGNER_RELATIONSHIPS = ["self", "guardian", "staff"] as const;
+
+export const WAIVER_MEMBER_STATUSES = ["signed", "outdated", "missing"] as const;
+
+export const MAX_WAIVER_BODY_CHARS = 20000;
+
+export const MAX_TEAM_WAIVERS = 50;
+
+export const MAX_ORG_WAIVER_TEMPLATES = 50;

@@ -22,6 +22,8 @@ import {
   teamMemberListSchema,
   teamMemberProfileSchema,
   teamInviteSchema,
+  sendInviteBodySchema,
+  sentInviteSchema,
   teamListSchema,
   teamSummarySchema,
   updatePositionsBodySchema,
@@ -38,7 +40,9 @@ import {
   loginBodySchema,
   oauthExchangeBodySchema,
   oauthExchangeResponseSchema,
+  oauthProvidersSchema,
   refreshBodySchema,
+  socialProviderSchema,
   registerBodySchema,
   resendConfirmationBodySchema,
   sessionTokensSchema,
@@ -48,6 +52,7 @@ import {
 } from './auth.js';
 import {
   acceptFixtureBodySchema,
+  calendarFeedSchema,
   createEventBodySchema,
   eventResponseSchema,
   fixtureListSchema,
@@ -73,12 +78,16 @@ import {
   chatListSchema,
   chatMessageSchema,
   chatSummarySchema,
+  createPollBodySchema,
   createPrivateChatBodySchema,
+  pollTallySchema,
+  pollVoteBodySchema,
   createTeamChannelBodySchema,
   messageHistoryQuerySchema,
   messagePageSchema,
   searchUsersQuerySchema,
   sendMessageBodySchema,
+  teammateSearchResultSchema,
 } from './chat.js';
 import {
   deviceRegistrationSchema,
@@ -88,6 +97,14 @@ import {
   presignUploadResponseSchema,
   registerDeviceBodySchema,
 } from './media.js';
+import {
+  addAlbumItemBodySchema,
+  albumItemSchema,
+  albumListQuerySchema,
+  albumPageSchema,
+  albumUploadBodySchema,
+  albumUploadResponseSchema,
+} from './album.js';
 import {
   placeDetailsSchema,
   placesAutocompleteQuerySchema,
@@ -109,6 +126,44 @@ import {
   paymentReturnQuerySchema,
   updateDueBodySchema,
 } from './payments.js';
+import {
+  billingPortalBodySchema,
+  billingReturnQuerySchema,
+  teamBillingSchema,
+  teamCheckoutBodySchema,
+} from './plans.js';
+import { preferencesSchema, updatePreferencesBodySchema } from './preferences.js';
+import { supportRequestBodySchema } from './support.js';
+import {
+  addOrgAdminBodySchema,
+  createOrgBodySchema,
+  orgAnnouncementBodySchema,
+  orgCheckoutBodySchema,
+  orgDetailSchema,
+  orgListSchema,
+  orgSummarySchema,
+  teamOrgStatusSchema,
+  updateOrgBodySchema,
+} from './orgs.js';
+import {
+  createWaiverBodySchema,
+  createWaiverFromTemplateBodySchema,
+  createWaiverTemplateBodySchema,
+  myWaiversSchema,
+  recordPaperWaiverBodySchema,
+  signWaiverBodySchema,
+  updateWaiverBodySchema,
+  updateWaiverTemplateBodySchema,
+  waiverDetailSchema,
+  waiverListSchema,
+  waiverPdfLinkSchema,
+  waiverSchema,
+  waiverSignatureSchema,
+  waiverTemplateListSchema,
+  waiverTemplateSchema,
+} from './waivers.js';
+import { claimSignupBodySchema, putSignupsBodySchema, signupsQuerySchema, signupsResponseSchema } from './signups.js';
+import { medicalInfoBodySchema, medicalInfoSchema, medicalPeopleSchema, memberMedicalSchema } from './medical.js';
 import { z, type ZodType } from './zod.js';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 
@@ -178,6 +233,10 @@ const AREAS: Record<string, AreaSpec> = {
       '/identity/logout': { post: { summary: 'Clear the refresh cookie' } },
       '/identity/me': {
         get: { summary: 'Current user profile', response: userProfileSchema, secured: true },
+        delete: {
+          summary: "Delete the caller's account, memberships, and personal data",
+          secured: true,
+        },
       },
       '/identity/socket-ticket': {
         post: {
@@ -191,6 +250,37 @@ const AREAS: Record<string, AreaSpec> = {
           summary: 'Update the profile photo and/or phone number',
           body: updateProfileBodySchema,
           response: userProfileSchema,
+          secured: true,
+        },
+      },
+      '/identity/medical': {
+        get: {
+          summary: "Emergency and medical info for the caller and each child they are a guardian of",
+          response: medicalPeopleSchema,
+          secured: true,
+        },
+      },
+      '/identity/medical/{userId}': {
+        put: {
+          summary: "Replace an adult's own, or a child's, emergency and medical info",
+          body: medicalInfoBodySchema,
+          response: medicalInfoSchema,
+          secured: true,
+        },
+      },
+      '/identity/me/preferences': {
+        get: { summary: "The caller's settings, such as reminder times", response: preferencesSchema, secured: true },
+        patch: {
+          summary: 'Change some settings',
+          body: updatePreferencesBodySchema,
+          response: preferencesSchema,
+          secured: true,
+        },
+      },
+      '/identity/support': {
+        post: {
+          summary: "Email GamePlan support. Replies go to the caller's address",
+          body: supportRequestBodySchema,
           secured: true,
         },
       },
@@ -214,7 +304,7 @@ const AREAS: Record<string, AreaSpec> = {
       },
       '/identity/profile/complete': {
         post: {
-          summary: 'Finish a social-login profile',
+          summary: 'Finish a profile with birthday and first and last name',
           body: completeProfileBodySchema,
           response: userProfileSchema,
           secured: true,
@@ -226,8 +316,15 @@ const AREAS: Record<string, AreaSpec> = {
           query: z.object({
             returnTo: z.string().optional(),
             delivery: z.enum(['native']).optional(),
+            provider: socialProviderSchema.optional(),
           }),
           redirect: true,
+        },
+      },
+      '/identity/oauth/providers': {
+        get: {
+          summary: 'Social sign-ins configured on this deployment',
+          response: oauthProvidersSchema,
         },
       },
       '/identity/oauth/callback': {
@@ -296,6 +393,12 @@ const AREAS: Record<string, AreaSpec> = {
       '/teams/{teamId}/members': {
         get: { summary: 'List the roster', response: teamMemberListSchema },
       },
+      '/teams/{teamId}/members/{userId}/medical': {
+        get: {
+          summary: "A member's emergency info for staff with view_medical_info (logged)",
+          response: memberMedicalSchema,
+        },
+      },
       '/teams/{teamId}/members/{userId}': {
         get: { summary: 'Get one roster member profile', response: teamMemberProfileSchema },
         patch: { summary: "Change a member's roles", body: assignRoleBodySchema },
@@ -316,6 +419,13 @@ const AREAS: Record<string, AreaSpec> = {
           response: teamInviteSchema,
         },
       },
+      '/teams/{teamId}/invites/send': {
+        post: {
+          summary: 'Email or text the invite code for a role from GamePlan',
+          body: sendInviteBodySchema,
+          response: sentInviteSchema,
+        },
+      },
       '/teams/{teamId}/invites/{role}': {
         delete: { summary: 'Delete the invite code for a role' },
       },
@@ -333,12 +443,96 @@ const AREAS: Record<string, AreaSpec> = {
       '/teams/{teamId}/join-requests/{requestId}/reject': {
         post: { summary: 'Reject a join request' },
       },
+      '/teams/me/waivers': {
+        get: { summary: 'Waivers the caller signs for themselves or a child, on every team', response: myWaiversSchema },
+      },
+      '/teams/{teamId}/waivers': {
+        get: { summary: 'Every waiver with signed and missing counts (manage_waivers)', response: waiverListSchema },
+        post: {
+          summary: 'Write a waiver (manage_waivers, plan with waivers)',
+          body: createWaiverBodySchema,
+          response: waiverSchema,
+        },
+      },
+      '/teams/{teamId}/waiver-templates': {
+        get: { summary: "The team's organization's waiver templates (manage_waivers)", response: waiverTemplateListSchema },
+      },
+      '/teams/{teamId}/waivers/from-template': {
+        post: {
+          summary: "Copy one of the organization's templates onto the team (manage_waivers, plan with waivers)",
+          body: createWaiverFromTemplateBodySchema,
+          response: waiverSchema,
+        },
+      },
+      '/teams/{teamId}/waivers/{waiverId}': {
+        get: { summary: 'A waiver and where each member stands (manage_waivers)', response: waiverDetailSchema },
+        patch: {
+          summary: 'Change a waiver; a new title or body is a new version everyone signs again',
+          body: updateWaiverBodySchema,
+          response: waiverSchema,
+        },
+      },
+      '/teams/{teamId}/waivers/{waiverId}/signatures/{memberId}': {
+        get: {
+          summary: "A member's latest signature and the text it covers (the member, a guardian, or staff)",
+          response: waiverSignatureSchema,
+        },
+        post: {
+          summary: 'Sign for oneself (adult) or a child (guardian)',
+          body: signWaiverBodySchema,
+          response: waiverSignatureSchema,
+        },
+      },
+      '/teams/{teamId}/waivers/{waiverId}/signatures/{memberId}/pdf-link': {
+        post: {
+          summary: 'A five-minute ticket for the signed copy as a PDF (the member, a guardian, or staff)',
+          response: waiverPdfLinkSchema,
+        },
+      },
+      '/teams/waiver-pdf/{ticket}': {
+        get: { summary: 'The signed copy as a PDF; the ticket stands in for sign-in' },
+      },
+      '/teams/{teamId}/waivers/{waiverId}/signatures/{memberId}/paper': {
+        put: {
+          summary: 'Record a paper form (manage_waivers)',
+          body: recordPaperWaiverBodySchema,
+          response: waiverSignatureSchema,
+        },
+        delete: { summary: 'Remove a paper form recorded by mistake (manage_waivers)' },
+      },
     },
   },
   schedule: {
     description: 'Events, recurrence, and RSVPs.',
     secured: true,
     paths: {
+      '/schedule/teams/{teamId}/signups': {
+        get: { summary: 'Volunteer sign-ups for one occurrence', query: signupsQuerySchema, response: signupsResponseSchema },
+        put: {
+          summary: 'Replace the sign-up slots (manage_events)',
+          body: putSignupsBodySchema,
+          response: signupsResponseSchema,
+        },
+      },
+      '/schedule/teams/{teamId}/signups/claim': {
+        put: {
+          summary: 'Take a place on a slot, or give it up; a guardian may act for a child',
+          body: claimSignupBodySchema,
+          response: signupsResponseSchema,
+        },
+      },
+      '/schedule/feed': {
+        get: { summary: "The caller's private calendar link, created on first use", response: calendarFeedSchema },
+      },
+      '/schedule/feed/rotate': {
+        post: { summary: 'Replace the calendar link; the old one stops working', response: calendarFeedSchema },
+      },
+      '/schedule/feeds/{file}': {
+        get: {
+          summary: 'iCalendar feed for `<token>.ics` (text/calendar, no bearer token; optional ?teams=a,b)',
+          secured: false,
+        },
+      },
       '/schedule/teams/{teamId}': {
         get: {
           summary: 'Expanded event occurrences in a time window',
@@ -434,7 +628,11 @@ const AREAS: Record<string, AreaSpec> = {
         post: { summary: 'Create a private chat', body: createPrivateChatBodySchema, response: chatSummarySchema },
       },
       '/chat/users/search': {
-        get: { summary: 'Find a user by exact email', query: searchUsersQuerySchema },
+        get: {
+          summary: "Find the caller's teammates by name",
+          query: searchUsersQuerySchema,
+          response: teammateSearchResultSchema,
+        },
       },
       '/chat/{chatId}/messages': {
         get: {
@@ -443,6 +641,16 @@ const AREAS: Record<string, AreaSpec> = {
           response: messagePageSchema,
         },
         post: { summary: 'Send a message', body: sendMessageBodySchema, response: chatMessageSchema },
+      },
+      '/chat/{chatId}/polls': {
+        post: { summary: 'Post a poll as a message', body: createPollBodySchema, response: chatMessageSchema },
+      },
+      '/chat/{chatId}/polls/{messageId}/vote': {
+        put: {
+          summary: "Set the caller's choices; an empty list takes the vote back",
+          body: pollVoteBodySchema,
+          response: pollTallySchema,
+        },
       },
     },
   },
@@ -471,6 +679,28 @@ const AREAS: Record<string, AreaSpec> = {
           response: deviceRegistrationSchema,
         },
         delete: { summary: 'Remove a device' },
+      },
+      '/media/teams/{teamId}/album': {
+        get: {
+          summary: "A page of the team's album, newest first, and the storage it uses",
+          query: albumListQuerySchema,
+          response: albumPageSchema,
+        },
+        post: {
+          summary: 'Add an uploaded photo or video to the album (checks the plan)',
+          body: addAlbumItemBodySchema,
+          response: albumItemSchema,
+        },
+      },
+      '/media/teams/{teamId}/album/uploads': {
+        post: {
+          summary: 'Get a signed upload URL for an album photo or video (checks the plan)',
+          body: albumUploadBodySchema,
+          response: albumUploadResponseSchema,
+        },
+      },
+      '/media/teams/{teamId}/album/{itemId}': {
+        delete: { summary: 'Remove a photo or video from the album' },
       },
     },
   },
@@ -555,6 +785,106 @@ const AREAS: Record<string, AreaSpec> = {
       },
       '/payments/webhook': {
         post: { summary: 'Stripe webhook (Stripe-Signature header, no bearer token)', secured: false },
+      },
+    },
+  },
+  billing: {
+    description: 'Paid plans through Stripe Billing: plan status, checkout, and the billing portal.',
+    secured: true,
+    paths: {
+      '/billing/teams/{teamId}': {
+        get: { summary: "The team's plan", response: teamBillingSchema },
+      },
+      '/billing/teams/{teamId}/checkout': {
+        post: {
+          summary: 'Open Stripe Checkout for the premium plan',
+          body: teamCheckoutBodySchema,
+          response: paymentRedirectSchema,
+        },
+      },
+      '/billing/teams/{teamId}/portal': {
+        post: {
+          summary: 'Open the Stripe billing portal',
+          body: billingPortalBodySchema,
+          response: paymentRedirectSchema,
+        },
+      },
+      '/billing/orgs/{orgId}/checkout': {
+        post: {
+          summary: 'Open Stripe Checkout for the organization plan (owner only)',
+          body: orgCheckoutBodySchema,
+          response: paymentRedirectSchema,
+        },
+      },
+      '/billing/orgs/{orgId}/portal': {
+        post: {
+          summary: "Open the Stripe billing portal for the organization (owner only)",
+          body: billingPortalBodySchema,
+          response: paymentRedirectSchema,
+        },
+      },
+      '/billing/return': {
+        get: {
+          summary: 'Where Stripe sends the browser back; redirects to the app or website',
+          query: billingReturnQuerySchema,
+          secured: false,
+          redirect: true,
+        },
+      },
+      '/billing/webhook': {
+        post: { summary: 'Stripe Billing webhook (Stripe-Signature header, no bearer token)', secured: false },
+      },
+    },
+  },
+  orgs: {
+    description: 'Organizations: one club or league over many teams, with shared admins and announcements.',
+    secured: true,
+    paths: {
+      '/orgs': {
+        get: { summary: 'Organizations the caller administers', response: orgListSchema },
+        post: { summary: 'Create an organization (adults)', body: createOrgBodySchema, response: orgSummarySchema },
+      },
+      '/orgs/{orgId}': {
+        get: { summary: 'Teams, admins, and plan', response: orgDetailSchema },
+        patch: { summary: 'Rename', body: updateOrgBodySchema, response: orgSummarySchema },
+      },
+      '/orgs/{orgId}/admins': {
+        post: { summary: 'Add an adult admin by email (owner only)', body: addOrgAdminBodySchema, response: orgDetailSchema },
+      },
+      '/orgs/{orgId}/admins/{adminId}': {
+        delete: { summary: 'Remove an admin, or leave' },
+      },
+      '/orgs/{orgId}/teams/{teamId}': {
+        post: { summary: 'Invite a team', response: orgDetailSchema },
+        delete: { summary: 'Remove a team or withdraw its invitation (org admin or team billing manager)' },
+      },
+      '/orgs/{orgId}/teams/{teamId}/accept': {
+        post: { summary: "Join the organization (team's manage_billing)", response: teamOrgStatusSchema },
+      },
+      '/orgs/{orgId}/teams/{teamId}/decline': {
+        post: { summary: 'Turn down an invitation', response: teamOrgStatusSchema },
+      },
+      '/orgs/teams/{teamId}': {
+        get: { summary: "The team's organization and invitations", response: teamOrgStatusSchema },
+      },
+      '/orgs/{orgId}/waiver-templates': {
+        get: { summary: 'Waiver templates member teams can copy', response: waiverTemplateListSchema },
+        post: {
+          summary: 'Add a waiver template (organization plan)',
+          body: createWaiverTemplateBodySchema,
+          response: waiverTemplateSchema,
+        },
+      },
+      '/orgs/{orgId}/waiver-templates/{templateId}': {
+        patch: {
+          summary: "Change a template; teams' copies stay as they are",
+          body: updateWaiverTemplateBodySchema,
+          response: waiverTemplateSchema,
+        },
+        delete: { summary: 'Delete a template' },
+      },
+      '/orgs/{orgId}/announcements': {
+        post: { summary: "Post to every team's main chat (organization plan)", body: orgAnnouncementBodySchema },
       },
     },
   },

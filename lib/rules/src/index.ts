@@ -9,11 +9,16 @@
 import type {
   AccountKind,
   ChatParticipant,
+  EventType,
+  GameSide,
+  PlanTier,
   TeamPermission,
+  TeamPlan,
   TeamRole,
   UserSearchPolicy,
 } from '@gameplan/types';
 import { TEAM_ROLES } from '@gameplan/types';
+import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 
 /** Age at which an account is treated as an adult. */
 const ADULT_AGE_YEARS = 18;
@@ -408,6 +413,33 @@ export const matchesUserSearchPolicy = (
   policy: UserSearchPolicy = V1_USER_SEARCH_POLICY,
 ): boolean => !policy.adultsOnly || accountKind === 'adult';
 
+/** Lowercases a name and collapses its spaces so words split cleanly. */
+const normalizeName = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/**
+ * Returns whether a search query matches a person's name.
+ *
+ * Case is ignored. The query must start a word of the display name or of the
+ * first and last name, so `ada`, `love`, and `ada lo` all find Ada Lovelace.
+ * An empty query matches everyone.
+ *
+ * @param query - What the searcher typed.
+ * @param person - The display name, plus the first and last name when known.
+ * @returns `true` when the person should be offered.
+ */
+export const matchesPersonName = (
+  query: string,
+  person: { displayName?: string; firstName?: string; lastName?: string },
+): boolean => {
+  const needle = normalizeName(query);
+  if (needle.length === 0) return true;
+  const fullName = [person.firstName, person.lastName].filter((part) => part !== undefined).join(' ');
+  return [person.displayName ?? '', fullName].some((name) => {
+    const words = normalizeName(name).split(' ');
+    return words.some((_, index) => words.slice(index).join(' ').startsWith(needle));
+  });
+};
+
 /**
  * Counts positions after case-insensitive duplicates are collapsed.
  *
@@ -436,6 +468,34 @@ export const positionsWithinLimit = (positions: readonly string[]): boolean =>
  */
 export const assertPositionLimit = (positions: readonly string[]): void => {
   if (!positionsWithinLimit(positions)) throw new Error('too_many_positions');
+};
+
+/** Fields that decide what an event is called. */
+export type EventTitleFields = {
+  eventType: EventType;
+  title?: string;
+  opponentName?: string;
+  side?: GameSide;
+};
+
+/**
+ * The name an event goes by in reminders, pushes, and feeds.
+ *
+ * Practices and games have no title of their own: a practice is "Practice" and
+ * a game is its side against the opponent. Meetings and other events use the
+ * title they were given.
+ *
+ * @param event - The event type, title, and game fields.
+ * @returns Plain English text, at most 200 characters.
+ */
+export const eventTitle = (event: EventTitleFields): string => {
+  if (event.eventType === 'practice') return 'Practice';
+  if (event.eventType === 'game') {
+    const side = event.side === 'home' ? 'Home' : event.side === 'away' ? 'Away' : undefined;
+    if (event.opponentName === undefined) return side === undefined ? 'Game' : `${side} game`;
+    return `${side ?? 'Game'} vs ${event.opponentName}`.slice(0, 200);
+  }
+  return event.title ?? '';
 };
 
 /**
@@ -496,3 +556,298 @@ export const payerIdsForDue = (member: DuePayerMember): string[] =>
  */
 export const canPayDue = (payerId: string, member: DuePayerMember): boolean =>
   payerIdsForDue(member).includes(payerId);
+
+/**
+ * Who may sign a waiver for a member. The same people who pay their dues: an
+ * adult signs their own, a minor's is signed by any linked guardian, and a
+ * minor with no guardian has no in-app signer, so staff record a paper form.
+ *
+ * @param member - The member the waiver is for.
+ * @returns User ids allowed to sign, without repeats.
+ */
+export const waiverSignerIds = (member: DuePayerMember): string[] => payerIdsForDue(member);
+
+/**
+ * Returns whether a user may sign a waiver for a member.
+ *
+ * @param signerId - The caller.
+ * @param member - The member the waiver is for.
+ * @returns `true` when the caller is in {@link waiverSignerIds}.
+ */
+export const canSignWaiver = (signerId: string, member: DuePayerMember): boolean =>
+  waiverSignerIds(member).includes(signerId);
+
+/**
+ * Whether a member must sign a waiver: they hold a role the waiver is for.
+ *
+ * @param roles - Roles the member holds on the team.
+ * @param audience - Roles the waiver asks to sign.
+ * @returns `true` when any held role is in the audience.
+ */
+export const mustSignWaiver = (roles: readonly TeamRole[], audience: readonly TeamRole[]): boolean =>
+  roles.some((role) => audience.includes(role));
+
+/**
+ * Where a member stands on a waiver, from the latest version they signed.
+ *
+ * @param currentVersion - The waiver's current version.
+ * @param signedVersion - The latest version the member signed, if any.
+ * @returns `signed` for the current version, `outdated` for an earlier one, otherwise `missing`.
+ */
+export const waiverMemberStatus = (
+  currentVersion: number,
+  signedVersion: number | undefined,
+): 'signed' | 'outdated' | 'missing' => {
+  if (signedVersion === undefined) return 'missing';
+  return signedVersion >= currentVersion ? 'signed' : 'outdated';
+};
+
+/** One gibibyte. */
+const GIB = 1024 * 1024 * 1024;
+
+/** How long a `past_due` plan keeps its features after the paid period ends. */
+export const PLAN_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** What a team's plan unlocks. `undefined` means no limit. */
+export type PlanLimits = {
+  albumBytes: number;
+  video: boolean;
+  maxVideoBytes: number;
+  maxVideoSeconds: number;
+  practicePlans: number | undefined;
+  waivers: boolean;
+  aiMonthly: number;
+  orgFeatures: boolean;
+};
+
+/** Limits by tier. Prices live in Stripe and the stores, not here. */
+export const PLAN_LIMITS: Readonly<Record<PlanTier, PlanLimits>> = {
+  free: {
+    albumBytes: 2 * GIB,
+    video: false,
+    maxVideoBytes: 0,
+    maxVideoSeconds: 0,
+    practicePlans: 5,
+    waivers: false,
+    aiMonthly: 0,
+    orgFeatures: false,
+  },
+  premium: {
+    albumBytes: 50 * GIB,
+    video: true,
+    maxVideoBytes: GIB,
+    maxVideoSeconds: 10 * 60,
+    practicePlans: undefined,
+    waivers: true,
+    aiMonthly: 200,
+    orgFeatures: false,
+  },
+  organization: {
+    albumBytes: 50 * GIB,
+    video: true,
+    maxVideoBytes: GIB,
+    maxVideoSeconds: 10 * 60,
+    practicePlans: undefined,
+    waivers: true,
+    aiMonthly: 1000,
+    orgFeatures: true,
+  },
+};
+
+/** A team on no subscription. */
+export const FREE_PLAN: TeamPlan = { tier: 'free', status: 'active' };
+
+/**
+ * The tier a plan grants right now.
+ *
+ * Active and trialing plans grant their tier. A `past_due` plan keeps it for
+ * {@link PLAN_GRACE_MS} after the paid period ends, so a failed card does not
+ * lock a team out mid-season. A canceled plan grants nothing.
+ *
+ * @param plan - The stored plan, or `undefined` for none.
+ * @param now - The clock.
+ * @returns The tier to enforce.
+ */
+export const effectivePlanTier = (plan: TeamPlan | undefined, now: Date = new Date()): PlanTier => {
+  if (plan === undefined || plan.tier === 'free') return 'free';
+  if (plan.status === 'active' || plan.status === 'trialing') return plan.tier;
+  if (plan.status === 'past_due') {
+    const end = plan.currentPeriodEnd === undefined ? Number.NaN : new Date(plan.currentPeriodEnd).getTime();
+    return Number.isFinite(end) && now.getTime() <= end + PLAN_GRACE_MS ? plan.tier : 'free';
+  }
+  return 'free';
+};
+
+/** What a person or team may use, resolved from plans. */
+export type Entitlements = PlanLimits & {
+  tier: PlanTier;
+  /** No ads for this person while looking at this team. */
+  adFree: boolean;
+  /** Original-quality album downloads. */
+  fullQualityDownloads: boolean;
+};
+
+/**
+ * Resolves what a team's plan, and optionally a person's add-on, unlock.
+ *
+ * @param input - The team's plan and whether the viewer holds the parent add-on.
+ * @param now - The clock.
+ * @returns Limits and flags to enforce.
+ */
+export const entitlementsFor = (
+  input: { teamPlan?: TeamPlan; parentAddOn?: boolean },
+  now: Date = new Date(),
+): Entitlements => {
+  const tier = effectivePlanTier(input.teamPlan, now);
+  const addOn = input.parentAddOn === true;
+  return {
+    ...PLAN_LIMITS[tier],
+    tier,
+    adFree: tier !== 'free' || addOn,
+    fullQualityDownloads: tier !== 'free' || addOn,
+  };
+};
+
+/**
+ * Whether a person sees ads anywhere.
+ *
+ * Minors never see ads. An adult sees none once any of their teams is on a
+ * paid plan, or they hold the parent add-on.
+ *
+ * @param input - Account kind, every team plan the person belongs to, and the add-on.
+ * @param now - The clock.
+ * @returns `true` when ads may show.
+ */
+export const showsAds = (
+  input: { accountKind: AccountKind; teamPlans: readonly (TeamPlan | undefined)[]; parentAddOn?: boolean },
+  now: Date = new Date(),
+): boolean =>
+  input.accountKind === 'adult' &&
+  input.parentAddOn !== true &&
+  input.teamPlans.every((plan) => effectivePlanTier(plan, now) === 'free');
+
+/**
+ * Whether one more item fits under a count limit.
+ *
+ * @param current - Items already stored.
+ * @param limit - The plan limit; `undefined` means none.
+ * @returns `true` when another may be added.
+ */
+export const underLimit = (current: number, limit: number | undefined): boolean =>
+  limit === undefined || current < limit;
+
+/** One file someone wants to add to a team album. */
+export type AlbumUpload = {
+  contentType: string;
+  bytes: number;
+  /** A video's length, as the app read it from the file. */
+  durationSeconds?: number;
+};
+
+/** Why an album upload is refused. The plan codes become `402`. */
+export type AlbumUploadProblem = 'plan_required' | 'video_too_large' | 'video_too_long' | 'plan_limit_reached';
+
+/**
+ * Whether an album file is a video.
+ *
+ * @param contentType - The declared or stored type.
+ * @returns `true` for a `video/` type.
+ */
+export const isAlbumVideo = (contentType: string): boolean => contentType.startsWith('video/');
+
+/**
+ * Why a team's plan refuses an album file, if it does.
+ *
+ * Video needs a plan with video, and each clip stays under the plan's size and
+ * length. Every file must fit in the storage the album has left.
+ *
+ * @param limits - The team's plan limits.
+ * @param usedBytes - Bytes the album already holds.
+ * @param upload - The file's type, size, and length.
+ * @returns The problem, or `undefined` when the file may be added.
+ */
+export const albumUploadProblem = (
+  limits: Pick<PlanLimits, 'albumBytes' | 'video' | 'maxVideoBytes' | 'maxVideoSeconds'>,
+  usedBytes: number,
+  upload: AlbumUpload,
+): AlbumUploadProblem | undefined => {
+  if (isAlbumVideo(upload.contentType)) {
+    if (!limits.video) return 'plan_required';
+    if (upload.bytes > limits.maxVideoBytes) return 'video_too_large';
+    if ((upload.durationSeconds ?? Number.POSITIVE_INFINITY) > limits.maxVideoSeconds) return 'video_too_long';
+  }
+  return usedBytes + upload.bytes > limits.albumBytes ? 'plan_limit_reached' : undefined;
+};
+
+/** The fields the emergency-info rules read about the person the record is for. */
+export type MedicalSubject = {
+  userId: string;
+  accountKind: AccountKind;
+  guardianIds?: readonly string[];
+};
+
+/**
+ * Whether a caller may change someone's emergency and medical info.
+ *
+ * An adult keeps their own. A minor's is kept by their linked guardians.
+ *
+ * @param callerId - The caller.
+ * @param subject - The person the record is for.
+ * @returns `true` when the caller may write it.
+ */
+export const canEditMedicalInfo = (callerId: string, subject: MedicalSubject): boolean =>
+  subject.accountKind === 'adult'
+    ? callerId === subject.userId
+    : (subject.guardianIds ?? []).includes(callerId);
+
+/**
+ * Whether a caller may read someone's emergency info outside a team: the
+ * person themselves (a minor included) or a linked guardian. Team staff read
+ * through their team with `view_medical_info`.
+ *
+ * @param callerId - The caller.
+ * @param subject - The person the record is for.
+ * @returns `true` when the caller may read it.
+ */
+export const canReadOwnMedicalInfo = (callerId: string, subject: MedicalSubject): boolean =>
+  callerId === subject.userId || (subject.guardianIds ?? []).includes(callerId);
+
+/**
+ * Schemes the app may open. Anything else, such as `javascript:` or `data:`,
+ * would run in the page or hand a crafted payload to another app.
+ */
+export const SAFE_LINK_SCHEMES = ['https:', 'mailto:', 'tel:', 'sms:', 'webcal:'] as const;
+
+/**
+ * Checks that a link is absolute and uses an allowed scheme.
+ *
+ * Parsing with `URL` rather than matching a prefix catches tricks such as
+ * leading spaces, mixed case, and control characters (`java\tscript:`).
+ *
+ * @param url - The link to open.
+ * @param schemes - Schemes allowed here. Defaults to {@link SAFE_LINK_SCHEMES}.
+ * @returns `true` when the link may be opened.
+ */
+export const isSafeLink = (url: string, schemes: readonly string[] = SAFE_LINK_SCHEMES): boolean => {
+  try {
+    return schemes.includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Parses a contact phone into E.164.
+ *
+ * Numbers without a leading `+` are read as US numbers.
+ *
+ * @param value - The raw phone field.
+ * @returns The E.164 number, or undefined when it is not a valid phone.
+ */
+export const toE164Phone = (value: string): string | undefined => {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return undefined;
+  const parsed = parsePhoneNumberFromString(trimmed, trimmed.startsWith('+') ? undefined : 'US');
+  if (parsed === undefined || !parsed.isValid()) return undefined;
+  return parsed.number;
+};

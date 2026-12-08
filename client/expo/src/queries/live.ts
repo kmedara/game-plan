@@ -4,7 +4,7 @@
 
 import type { QueryClient } from '@tanstack/react-query';
 import type { ChatMessage, FanoutJob } from '@gameplan/types';
-import { rememberChatMessage } from './chat';
+import { rememberChatMessage, rememberPollTally } from './chat';
 import { queryKeys } from './keys';
 
 const messageFromEvent = (event: Extract<FanoutJob, { type: 'chat_message' }>): ChatMessage => ({
@@ -16,6 +16,7 @@ const messageFromEvent = (event: Extract<FanoutJob, { type: 'chat_message' }>): 
   body: event.body,
   createdAt: event.createdAt,
   ...(event.attachmentKeys !== undefined ? { attachmentKeys: event.attachmentKeys } : {}),
+  ...(event.poll !== undefined ? { poll: event.poll, pollTally: { counts: {}, voters: 0, mine: [] } } : {}),
 });
 
 /**
@@ -39,10 +40,24 @@ export const applyLiveEvent = (queryClient: QueryClient, event: FanoutJob): void
     void queryClient.invalidateQueries({ queryKey: queryKeys.joinRequests(event.teamId) });
     return;
   }
+  if (event.type === 'poll_updated') {
+    rememberPollTally(queryClient, event.chatId, event.messageId, { counts: event.counts, voters: event.voters });
+    return;
+  }
+  if (event.type === 'signups_changed') {
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.signups(event.teamId, event.eventId, event.occurrenceStartsAt),
+    });
+    return;
+  }
   if (event.type === 'dues_reminder' || event.type === 'payment_received') {
     void queryClient.invalidateQueries({ queryKey: queryKeys.myDues });
     void queryClient.invalidateQueries({ queryKey: queryKeys.charges(event.teamId) });
     void queryClient.invalidateQueries({ queryKey: ['charge', event.teamId] });
+    return;
+  }
+  if (event.type === 'waiver_reminder') {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.myWaivers });
   }
 };
 
@@ -55,7 +70,7 @@ export const applyLiveEvent = (queryClient: QueryClient, event: FanoutJob): void
  * @param queryClient - The app client.
  */
 export const resyncAfterReconnect = (queryClient: QueryClient): void => {
-  for (const kind of ['chats', 'messages', 'schedule', 'fixtures', 'joinRequests', 'myDues', 'charges', 'charge']) {
+  for (const kind of ['chats', 'messages', 'schedule', 'fixtures', 'signups', 'joinRequests', 'myDues', 'charges', 'charge', 'myWaivers']) {
     void queryClient.invalidateQueries({ queryKey: [kind] });
   }
 };

@@ -2,7 +2,7 @@
 
 Teams keep practices, games, and chat in one product. One CDK app, one Lambda per area, and an Expo app for the website and the phones.
 
-Day-to-day work runs on the laptop. Design and cloud detail live in [ARCHITECTURE.md](ARCHITECTURE.md).
+Day-to-day work runs on the laptop. Design and cloud detail live in [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Run locally
 
@@ -32,6 +32,8 @@ To run the API on the host instead of Compose: `npm install`, `npm run db:up`, `
 | `/socket`   | socket   | 3107 |
 | `/fanout`   | fanout   | 3108 |
 | `/payments` | payments | 3109 |
+| `/billing`  | billing  | 3110 |
+| `/orgs`     | orgs     | 3111 |
 
 The local WebSocket is `ws://127.0.0.1:3000/socket?ticket=`. The cloud URL is `wss://<site host>/api/socket`. Mint the ticket with `POST /identity/socket-ticket`.
 
@@ -45,7 +47,8 @@ The local WebSocket is `ws://127.0.0.1:3000/socket?ticket=`. The cloud URL is `w
 | teams    | 9230 | places  | 9234 |
 | schedule | 9231 | socket  | 9235 |
 | chat     | 9232 | fanout  | 9236 |
-| payments | 9237 | proxy   | 9238 |
+| payments | 9237 | billing | 9238 |
+| orgs     | 9239 | proxy   | 9240 |
 
 ## Sign in
 
@@ -66,9 +69,9 @@ Maps setup is in [docs/maps/README.md](docs/maps/README.md). Interactive route d
 
 ## Repo
 
-- `client/expo` — website, iOS, and Android. `npm run client:start` for dev, `npm run client:build` for the static export.
+- `client/expo` — website, iOS, and Android. `npm run client:start` for dev, `npm run client:build` for the static export. Architecture and cache: [docs/client.md](docs/client.md). Store builds: [docs/store-release.md](docs/store-release.md).
 - `lib/schemas` — Zod contracts. `npm run generate:types` writes `lib/types` (also part of `npm run typecheck`). Commit the generated file.
-- `functions/<area>` — one Lambda per area. Areas share the table and do not call each other.
+- `functions/<area>` — one Lambda per area. HTTP areas, routes, and auth: [docs/api.md](docs/api.md).
 
 ## Cloud
 
@@ -79,6 +82,13 @@ Maps setup is in [docs/maps/README.md](docs/maps/README.md). Interactive route d
 | [ci.yml](.github/workflows/ci.yml) | Pull requests and pushes to `master`. Typecheck and tests. |
 | [deploy.yml](.github/workflows/deploy.yml) | Push to `master` updates staging. A GitHub release updates production. |
 
-The deploy job runs `cdk deploy --all`, builds the Expo site, syncs the bucket, and invalidates CloudFront. Re-run it from the Actions tab to choose `staging` or `production`.
+The deploy job runs `cdk deploy --all`, applies the Stripe and Expo Terraform ([infrastructure/terraform](infrastructure/terraform/README.md)), builds the Expo site, syncs the bucket, and invalidates CloudFront. Re-run it from the Actions tab to choose `staging` or `production`.
 
-Each GitHub environment has one secret, `AWS_ROLE_ARN`. Hostnames are `https://<environment>.example.com`, with the API at `/api` and the socket at `wss://<environment>.example.com/api/socket`. Parameter Store inputs are listed under **Secrets at run time** in [ARCHITECTURE.md](ARCHITECTURE.md).
+Each GitHub environment has one secret, `AWS_ROLE_ARN`. The Stripe key and Expo token Terraform uses are in Parameter Store (`<prefix>/stripe-api-key`, test mode for staging and live for production, and `<prefix>/expo-token`). Hostnames, certificates, and CloudFront are in [docs/dns-and-hosting.md](docs/dns-and-hosting.md). Security, secrets, and auth: [docs/security.md](docs/security.md). Deploy parameters: [docs/configuration.md](docs/configuration.md).
+
+### Invite email and texts
+
+GamePlan sends team invites from its own address and number ([how](docs/ARCHITECTURE.md#invites-sent-by-gameplan)). Until each channel is set up in an account, the app opens the person's own mail or messages app. Once per account:
+
+1. **Email.** Deploy with the hosted zone set; the site stack verifies the mail domain in SES (the bare domain in production, `<environment>.<domain>` elsewhere) and writes its DKIM records. Then request SES production access (SES console → Account dashboard), or mail only reaches addresses verified in SES. The same identity can carry Cognito's account email, and the production deploy can write your mail provider's records for `support@`: see [docs/email.md](docs/email.md).
+2. **Texts.** In AWS End User Messaging SMS, request a US toll-free number with the SMS capability and submit its toll-free registration (use case: team invitations; sample message as in `functions/teams/src/invite-message.ts`). Approval takes about 1–4 weeks. Raise the account's SMS spending limit above the $1 default. Put the number's ARN in `<prefix>/sms-origination-identity` and deploy.

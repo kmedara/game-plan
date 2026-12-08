@@ -1,9 +1,8 @@
 /**
- * Occurrence sheet: time, place, RSVP, attendance, carpool, and lineup.
+ * Occurrence sheet: time, place, RSVP, attendance, sign-ups, carpool, and lineup.
  */
 
 import { useQuery } from '@tanstack/react-query';
-import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +12,7 @@ import { GameFixture } from '@/src/fixture-panel';
 import { appLocale } from '@/src/i18n';
 import { MapPicker } from '@/src/map-picker';
 import { mapsUrl, type MapsProvider } from '@/src/maps';
+import { openInBrowser } from '@/src/open-link';
 import { membersQuery } from '@/src/queries/teams';
 import { clockLabel } from '@/src/schedule-calendar';
 import { useApp } from '@/src/state';
@@ -20,6 +20,8 @@ import { timeZoneLabel } from '@/src/time-zones';
 import { ErrorText } from '@/src/ui';
 import { AttendanceRow } from './attendance-row';
 import { CarpoolSection } from './carpool-section';
+import { EventMeta } from './event-meta';
+import { SignupsSection } from './signups-section';
 import { LineupEditor } from './lineup-editor';
 import { RsvpChoices, rsvpLabelKey, useHour12 } from './rsvp';
 
@@ -65,26 +67,23 @@ export const EventDetail = ({
       { label: item.location ?? 'Event', latitude: item.latitude, longitude: item.longitude },
       maps,
     );
-    void WebBrowser.openBrowserAsync(url);
+    void openInBrowser(url);
   };
   return (
     <View>
-      {teamName !== undefined ? <Text className="mb-1 font-semibold text-ink">{teamName}</Text> : null}
-      <Text className="text-muted">
-        {t(`eventType.${item.eventType}`)} · {clockLabel(item.startsAt, zone, appLocale, hour12)}
-      </Text>
-      <Text className="text-muted">{timeZoneLabel(zone, new Date(item.startsAt))}</Text>
+      <EventMeta eventType={item.eventType} time={clockLabel(item.startsAt, zone, appLocale, hour12)} teamName={teamName} />
+      <Text className="text-base text-muted">{timeZoneLabel(zone, new Date(item.startsAt))}</Text>
       {item.location !== undefined ? (
         <Pressable className="mt-2" onPress={openMaps}>
-          <Text className="text-link">{item.location}</Text>
+          <Text className="text-base text-link">{item.location}</Text>
         </Pressable>
       ) : (
-        <Text className="mt-2 text-muted">{t('schedule.noLocation')}</Text>
+        <Text className="mt-2 text-base text-muted">{t('schedule.noLocation')}</Text>
       )}
       {item.notes !== undefined && item.notes.length > 0 ? (
         <View className="mt-3">
-          <Text className="mb-1 font-semibold text-ink">{t('schedule.notes')}</Text>
-          <Text className="text-ink">{item.notes}</Text>
+          <Text className="mb-1 text-base font-semibold text-ink">{t('schedule.notes')}</Text>
+          <Text className="text-base text-ink">{item.notes}</Text>
         </View>
       ) : null}
       <GameFixture item={item} teamId={teamId} canShare={canShare} fixture={fixture} />
@@ -93,16 +92,16 @@ export const EventDetail = ({
           <MapPicker latitude={item.latitude} longitude={item.longitude} readOnly />
         </View>
       ) : null}
-      <Text className="mt-4 font-semibold text-ink">{t('schedule.yourRsvp')}</Text>
+      <Text className="mt-4 text-base font-semibold text-ink">{t('schedule.yourRsvp')}</Text>
       <RsvpChoices mine={mine} onRsvp={onRsvp} />
-      <Text className="mb-1 mt-4 font-semibold text-ink">{t('schedule.attendance')}</Text>
-      <Text className="mb-2 text-muted">{t('schedule.short', { count: short })}</Text>
+      <Text className="mb-1 mt-4 text-base font-semibold text-ink">{t('schedule.attendance')}</Text>
+      <Text className="mb-2 text-base text-muted">{t('schedule.short', { count: short })}</Text>
       <ErrorText message={error} />
       {RSVP_STATUSES.map((status) => {
         const rows = item.rsvps.filter((rsvp) => rsvp.status === status);
         return (
           <View key={status} className="mb-3">
-            <Text className="mb-1 text-muted">
+            <Text className="mb-1 text-base text-muted">
               {t(rsvpLabelKey(status))} · {rows.length}
             </Text>
             {rows.map((rsvp) => (
@@ -119,7 +118,7 @@ export const EventDetail = ({
         );
       })}
       <View className="mb-3">
-        <Text className="mb-1 text-muted">{t('schedule.noReply')} · {noReply.length}</Text>
+        <Text className="mb-1 text-base text-muted">{t('schedule.noReply')} · {noReply.length}</Text>
         {noReply.map((member) => (
           <AttendanceRow
             key={member.userId}
@@ -131,6 +130,7 @@ export const EventDetail = ({
           />
         ))}
       </View>
+      <SignupsSection item={item} teamId={teamId} userId={userId} canManage={canManage} />
       <CarpoolSection
         item={item}
         teamId={teamId}

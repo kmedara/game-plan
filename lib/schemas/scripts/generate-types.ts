@@ -31,12 +31,37 @@ const CONST_EXPORTS = [
   'TEAM_PERMISSIONS',
   'DEFAULT_ROLE_PERMISSIONS',
   'MAX_UPLOAD_BYTES',
+  'MAX_ALBUM_VIDEO_BYTES',
+  'UPLOAD_IMAGE_TYPES',
+  'UPLOAD_VIDEO_TYPES',
+  'ALBUM_ITEM_KINDS',
   'CHARGE_CURRENCIES',
   'MANUAL_DUE_STATUSES',
   'MIN_CHARGE_CENTS',
   'MAX_CHARGE_CENTS',
   'MAX_CHARGE_MEMBERS',
   'PAYMENT_RETURN_TARGETS',
+  'PLAN_TIERS',
+  'PLAN_STATUSES',
+  'BILLING_INTERVALS',
+  'BILLING_RETURN_TARGETS',
+  'REMINDER_EVENING_HOURS',
+  'REMINDER_LEAD_MINUTES',
+  'DEFAULT_EVENING_HOUR',
+  'DEFAULT_LEAD_MINUTES',
+  'MAX_EMERGENCY_CONTACTS',
+  'MAX_SIGNUP_SLOTS',
+  'MAX_SIGNUP_CAPACITY',
+  'MAX_POLL_OPTIONS',
+  'ORG_INCLUDED_TEAMS',
+  'MAX_ORG_TEAMS',
+  'MAX_ORG_ADMINS',
+  'WAIVER_SIGNATURE_METHODS',
+  'WAIVER_SIGNER_RELATIONSHIPS',
+  'WAIVER_MEMBER_STATUSES',
+  'MAX_WAIVER_BODY_CHARS',
+  'MAX_TEAM_WAIVERS',
+  'MAX_ORG_WAIVER_TEMPLATES',
 ] as const;
 
 /** Convert `loginBodySchema` → `LoginBody`. */
@@ -95,6 +120,9 @@ for (const [exportName, schema] of schemaEntries) {
   const compiled = await compile(jsonSchema, typeName, {
     bannerComment: '',
     additionalProperties: false,
+    // Keep bounded arrays as `T[]` (a non-empty one as `[T, ...T[]]`). A union
+    // of every allowed length makes callers cast; the API still enforces the limit.
+    maxItems: -1,
     unreachableDefinitions: true,
     style: {
       singleQuote: true,
