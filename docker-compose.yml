@@ -21,7 +21,7 @@ services:
       - dynamodb
     ports:
       - "3000:3000"
-      - "9229-9238:9229-9238"
+      - "9229-9240:9229-9240"
     environment:
       NODE_ENV: development
       DYNAMODB_ENDPOINT: http://dynamodb:8000
@@ -45,6 +45,7 @@ services:
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_BILLING_WEBHOOK_SECRET: ${STRIPE_BILLING_WEBHOOK_SECRET:-}
       PLATFORM_FEE_BPS: ${PLATFORM_FEE_BPS:-200}
     volumes:
       - media-data:/var/lib/gameplan/media
@@ -90,6 +91,8 @@ services:
       API_PROXY_TARGET: http://api:3000
       GOOGLE_MAPS_BROWSER_API_KEY: ${GOOGLE_MAPS_BROWSER_API_KEY:-}
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      # scripts/run.mjs maps this onto EXPO_PUBLIC_SUPPORT_EMAIL (privacy page, support form fallback).
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@kmgameplan.com}
     develop:
       watch:
         - action: sync

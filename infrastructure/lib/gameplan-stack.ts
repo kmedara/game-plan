@@ -6,16 +6,19 @@
  * CloudFormation exports, so a later deploy does not recreate Cognito or the table.
  */
 
+import { createHash } from 'node:crypto';
 import * as cdk from 'aws-cdk-lib';
 import type * as cognito from 'aws-cdk-lib/aws-cognito';
 import type * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import type * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import type * as lambda from 'aws-cdk-lib/aws-lambda';
-import type * as s3 from 'aws-cdk-lib/aws-s3';
+import * as s3 from 'aws-cdk-lib/aws-s3';
+import * as ses from 'aws-cdk-lib/aws-ses';
 import type { Construct } from 'constructs';
 import { Api } from './api';
-import { Auth, type AuthSocialContext } from './auth';
+import { Auth, type AuthProps, type AuthSocialContext, type SocialProvider } from './auth';
 import { Database } from './database';
+import type { MailRecord } from './deploy-config';
 import { ZoneDns } from './dns';
 import type { HttpArea } from './names';
 import type { SiteApiProps, SiteSocketProps } from './site-api';
@@ -78,10 +81,13 @@ export type GamePlanPlatformProps = cdk.StackProps & {
   signupAllowlistParameter?: string;
   /** Lets the website distribution read uploads, for signed media URLs. */
   mediaCdn?: boolean;
+  /** SES-verified domain Cognito sends account email from. See {@link AuthProps.sesEmailDomain}. */
+  sesEmailDomain?: string;
 };
 
 /**
- * Cognito, DynamoDB, and the media bucket. These exist before the API functions.
+ * Cognito, DynamoDB, the media bucket, and the Terraform state bucket. These
+ * exist before the API functions.
  */
 export class GamePlanPlatform extends cdk.Stack {
   /** Cognito user pool that owns accounts. */
@@ -92,6 +98,9 @@ export class GamePlanPlatform extends cdk.Stack {
 
   /** Cognito Hosted UI domain name, without a scheme. */
   public readonly hostedUiDomain: string;
+
+  /** Social providers configured on the user pool. */
+  public readonly socialProviders: readonly SocialProvider[];
 
   /** Product DynamoDB table. */
   public readonly table: dynamodb.Table;
@@ -115,10 +124,12 @@ export class GamePlanPlatform extends cdk.Stack {
       social: props.social,
       selfSignUpEnabled: props.selfSignUpEnabled,
       signupAllowlistParameter: props.signupAllowlistParameter,
+      sesEmailDomain: props.sesEmailDomain,
     });
     this.userPool = auth.userPool;
     this.userPoolClient = auth.userPoolClient;
     this.hostedUiDomain = auth.hostedUiDomain;
+    this.socialProviders = auth.socialProviders;
 
     this.table = new Database(this, 'Database').table;
 
@@ -126,6 +137,19 @@ export class GamePlanPlatform extends cdk.Stack {
       corsOrigin: props.corsOrigin,
       cdnReads: props.mediaCdn,
     }).mediaBucket;
+
+    // State for `infrastructure/terraform` (Stripe and Expo). It holds the webhook
+    // signing secrets, and losing it would orphan the Stripe endpoints and prices,
+    // so it is versioned and retained.
+    const terraformState = new s3.Bucket(this, 'TerraformStateBucket', {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      versioned: true,
+      lifecycleRules: [{ noncurrentVersionExpiration: cdk.Duration.days(90) }],
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
+    });
+    new cdk.CfnOutput(this, 'TerraformStateBucketName', { value: terraformState.bucketName });
   }
 }
 
@@ -141,6 +165,8 @@ export type GamePlanApiProps = cdk.StackProps & {
   userPoolClient: cognito.IUserPoolClient;
   /** Hosted UI domain from {@link GamePlanPlatform}. */
   hostedUiDomain: string;
+  /** Social providers from {@link GamePlanPlatform}, which the login screen offers. */
+  socialProviders?: readonly SocialProvider[];
   /** DynamoDB table from {@link GamePlanPlatform}. */
   table: dynamodb.Table;
   /** Media bucket from {@link GamePlanPlatform}. */
@@ -149,6 +175,12 @@ export type GamePlanApiProps = cdk.StackProps & {
   ssmPrefix: string;
   /** RSA public key PEM for signed media URLs on the website. Needs `mediaCdn` on the platform. */
   mediaSigningPublicKey?: string;
+  /** Website hostname SES sends invites from. The site stack verifies it. */
+  inviteEmailDomain?: string;
+  /** ARN of the registered phone number that texts invites. */
+  smsOriginationIdentity?: string;
+  /** Inbox that receives the app's support form. */
+  supportEmail?: string;
 };
 
 /**
@@ -160,6 +192,9 @@ export class GamePlanApi extends cdk.Stack {
 
   /** Function behind each URL. */
   public readonly httpFunctions: Record<HttpArea, lambda.IFunction>;
+
+  /** Public function URL the site stack forwards `/api/csp-report` to. */
+  public readonly cspReportUrl: lambda.FunctionUrl;
 
   /** WebSocket API the site stack forwards `/api/socket` to. */
   public readonly socket: SiteSocketProps;
@@ -181,16 +216,21 @@ export class GamePlanApi extends cdk.Stack {
       userPool: props.userPool,
       userPoolClient: props.userPoolClient,
       hostedUiDomain: props.hostedUiDomain,
+      socialProviders: props.socialProviders,
       authCallbackUrl: props.authCallbackUrl,
       table: props.table,
       mediaBucket: props.mediaBucket,
       corsOrigin: props.corsOrigin,
       ssmPrefix: props.ssmPrefix,
       mediaSigningPublicKey: props.mediaSigningPublicKey,
+      inviteEmailDomain: props.inviteEmailDomain,
+      smsOriginationIdentity: props.smsOriginationIdentity,
+      supportEmail: props.supportEmail,
     });
     this.mediaKeyGroup = api.mediaKeyGroup;
     this.functionUrls = api.functionUrls;
     this.httpFunctions = api.httpFunctions;
+    this.cspReportUrl = api.cspReportUrl;
     this.socket = {
       webSocketApi: api.webSocketApi,
       stageName: api.webSocketStage.stageName,
@@ -212,6 +252,18 @@ export type GamePlanSiteProps = cdk.StackProps &
     mediaBucket: s3.IBucket;
     /** Key group from {@link GamePlanApi}. Serves cached uploads at `/uploads/*` when set. */
     mediaKeyGroup?: cloudfront.IKeyGroup;
+    /**
+     * Domain SES sends the app's email from (`mailDomainFor`). Defaults to the
+     * website hostname. Needs `dns`, which writes its DKIM records.
+     */
+    emailDomain?: string;
+    /** The mail provider's records for the bare domain (`mailRecordsFor`). Production only. */
+    mailRecords?: readonly MailRecord[];
+    /**
+     * Addresses SES may deliver to while the account is in the SES sandbox:
+     * the staging sign-up allowlist. SES emails each one a verification link.
+     */
+    sesTestRecipients?: readonly string[];
   };
 
 /**
@@ -238,6 +290,7 @@ export class GamePlanSite extends cdk.Stack {
       certificateArn: props.certificateArn,
       functionUrls: props.functionUrls,
       functions: props.functions,
+      cspReportUrl: props.cspReportUrl,
       socket: props.socket,
       mediaBucket: props.mediaBucket,
       mediaKeyGroup: props.mediaKeyGroup,
@@ -250,6 +303,23 @@ export class GamePlanSite extends cdk.Stack {
         handlerId: 'dns-aliases',
       });
       dns.addAliases({ distribution: this.distribution });
+
+      // Lets SES send the app's email (invites, and Cognito's account email when
+      // it is switched to SES) from the mail domain. The DKIM records sign the
+      // mail for that domain, so it passes DMARC without a custom MAIL FROM.
+      const inviteEmail = new ses.EmailIdentity(this, 'InviteEmailIdentity', {
+        identity: ses.Identity.domain(props.emailDomain ?? props.dns.siteHostname),
+      });
+      dns.addCnames('InviteEmailDkim', inviteEmail.dkimRecords);
+      dns.addRecords('MailProviderRecords', props.mailRecords ?? []);
+    }
+
+    // In the SES sandbox, mail only reaches verified addresses. Verifying the
+    // people allowed to sign up lets them receive invites on staging. The id is
+    // a hash so an address does not appear in construct paths.
+    for (const address of props.sesTestRecipients ?? []) {
+      const id = createHash('sha256').update(address).digest('hex').slice(0, 12);
+      new ses.EmailIdentity(this, `SesTestRecipient${id}`, { identity: ses.Identity.email(address) });
     }
   }
 }

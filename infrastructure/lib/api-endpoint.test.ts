@@ -7,6 +7,8 @@ import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { GamePlanApi, GamePlanPlatform } from './gameplan-stack';
 import { HTTP_AREAS } from './names';
+import { stripeWebhookUrlAllowSids } from './lambda-url-policy';
+import { stripeWebhookSourceCidrs } from './stripe-webhook-ips';
 import { envFromOutputs } from './ssm-parameters';
 
 describe('area function urls', () => {
@@ -32,16 +34,35 @@ describe('area function urls', () => {
     template.resourceCountIs('AWS::ApiGatewayV2::Api', 1);
     template.hasResourceProperties('AWS::ApiGatewayV2::Api', { ProtocolType: 'WEBSOCKET' });
 
-    // Every area URL is IAM-only. The Stripe webhook is the one public URL,
-    // and it belongs to a function that serves only that route.
+    // Every area URL is IAM-only. The two Stripe webhooks and the CSP report
+    // sink are the only public URLs, each on a function that serves only that route.
     const urls = Object.values(template.findResources('AWS::Lambda::Url'));
     const publicUrls = urls.filter((url) => url.Properties.AuthType === 'NONE');
-    expect(urls).toHaveLength(HTTP_AREAS.length + 1);
-    expect(publicUrls).toHaveLength(1);
-    expect(JSON.stringify(publicUrls[0]?.Properties.TargetFunctionArn)).toContain('paymentswebhook');
+    expect(urls).toHaveLength(HTTP_AREAS.length + 3);
+    const publicTargets = publicUrls.map((url) => JSON.stringify(url.Properties.TargetFunctionArn)).join(' ');
+    expect(publicTargets).toMatch(/paymentswebhook/u);
+    expect(publicTargets).toMatch(/billingwebhook/u);
+    expect(publicTargets).toMatch(/cspreport/iu);
+    expect(publicUrls).toHaveLength(3);
     for (const url of urls.filter((candidate) => !publicUrls.includes(candidate))) {
       expect(url.Properties.AuthType).toBe('AWS_IAM');
     }
+
+    // Each webhook URL is open only to Stripe's IPs, through a full resource
+    // policy. The URL's own unconditioned permissions must be gone.
+    const webhookPolicies = Object.values(template.findResources('AWS::Lambda::ResourcePolicy'));
+    expect(webhookPolicies).toHaveLength(2);
+    for (const policy of webhookPolicies) {
+      const statements = policy.Properties.PolicyDocument.Statement as Array<{ Sid: string; Condition: unknown }>;
+      expect(statements.map((statement) => statement.Sid)).toEqual([...stripeWebhookUrlAllowSids]);
+      for (const statement of statements) {
+        expect(statement.Condition).toMatchObject({ IpAddress: { 'aws:SourceIp': [...stripeWebhookSourceCidrs()] } });
+      }
+    }
+    const webhookPermissions = Object.values(template.findResources('AWS::Lambda::Permission')).filter(
+      (resource) => /webhook/iu.test(JSON.stringify(resource.Properties.FunctionName)),
+    );
+    expect(webhookPermissions).toHaveLength(0);
 
     // The site stack grants CloudFront. A reference here would make the stacks depend on each other.
     const permissions = Object.values(template.findResources('AWS::Lambda::Permission')).filter(
@@ -77,6 +98,7 @@ describe('area function urls', () => {
       'GOOGLE_MAPS_API_KEY',
       'STRIPE_SECRET_KEY',
       'STRIPE_WEBHOOK_SECRET',
+      'STRIPE_BILLING_WEBHOOK_SECRET',
     ];
     for (const fn of Object.values(template.findResources('AWS::Lambda::Function'))) {
       const variables = Object.keys(fn.Properties.Environment?.Variables ?? {});
@@ -87,7 +109,13 @@ describe('area function urls', () => {
       'gameplan-fanout': ['VAPID_PRIVATE_KEY_PARAMETER', '/gameplan/vapid-private-key'],
       'gameplan-places': ['GOOGLE_MAPS_API_KEY_PARAMETER', '/gameplan/google-maps-api-key'],
       'gameplan-payments': ['STRIPE_SECRET_KEY_PARAMETER', '/gameplan/stripe-secret-key'],
-      'gameplan-payments-webhook': ['STRIPE_WEBHOOK_SECRET_PARAMETER', '/gameplan/stripe-webhook-secret'],
+      'gameplan-stripe-payments-webhook': ['STRIPE_WEBHOOK_SECRET_PARAMETER', '/gameplan/stripe-webhook-secret'],
+      'gameplan-billing': ['STRIPE_SECRET_KEY_PARAMETER', '/gameplan/stripe-secret-key'],
+      'gameplan-orgs': ['STRIPE_SECRET_KEY_PARAMETER', '/gameplan/stripe-secret-key'],
+      'gameplan-stripe-billing-webhook': [
+        'STRIPE_BILLING_WEBHOOK_SECRET_PARAMETER',
+        '/gameplan/stripe-billing-webhook-secret',
+      ],
     };
     for (const [functionName, [variable, parameter]] of Object.entries(parameterNames)) {
       template.hasResourceProperties('AWS::Lambda::Function', {
@@ -99,8 +127,11 @@ describe('area function urls', () => {
       .flatMap((policy) => policy.Properties.PolicyDocument.Statement as { Action: unknown; Resource: unknown }[])
       .filter((statement) => statement.Action === 'ssm:GetParameter')
       .map((statement) => JSON.stringify(statement.Resource));
-    // Payments and its webhook each read the Stripe key and the webhook secret.
-    expect(parameterReads).toHaveLength(7);
+    // Payments and its webhook read the Stripe key and the Connect webhook secret.
+    // Billing reads the key; its webhook reads the key and the billing webhook secret.
+    // Orgs reads the key to keep the extra-team quantity in step.
+    expect(parameterReads).toHaveLength(11);
+    expect(parameterReads.join('\n')).toContain('parameter/gameplan/stripe-billing-webhook-secret');
     expect(parameterReads.join('\n')).toContain('parameter/gameplan/stripe-secret-key');
     expect(parameterReads.join('\n')).toContain('parameter/gameplan/stripe-webhook-secret');
     expect(parameterReads.join('\n')).toContain('parameter/gameplan/vapid-private-key');

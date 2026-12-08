@@ -2,13 +2,20 @@
  * AWS WAF rules for the HTTP API.
  *
  * WAF here is pay-as-you-go, not a CloudFront flat-rate plan. A rate rule can
- * count by the Authorization header, so each access token has its own limit.
- * The website distribution attaches these rules to `/api/`.
+ * count by the Authorization header or the website's access cookie, so each
+ * access token has its own limit. The website distribution attaches these
+ * rules to `/api/`.
  */
 
 import * as cdk from 'aws-cdk-lib';
 import * as wafv2 from 'aws-cdk-lib/aws-wafv2';
 import { Construct } from 'constructs';
+
+/**
+ * Cookie the website sends its access token in. Must match `ACCESS_COOKIE` in
+ * `functions/lib/auth/refresh-cookie.ts`.
+ */
+export const ACCESS_TOKEN_COOKIE = 'ts_access';
 
 /** Requests one access token may make in {@link WINDOW}. */
 const TOKEN_LIMIT = 600;
@@ -32,6 +39,23 @@ const SOCKET_CONNECT_IP_LIMIT = 1000;
  * It sits far above normal use on a shared network.
  */
 const IP_FLOOD_LIMIT = 4000;
+
+/**
+ * Fetches of one calendar feed URL allowed in {@link WINDOW}.
+ *
+ * Calendar apps poll a subscribed feed every few hours, so this is far above
+ * normal use and only stops one leaked link from being hammered.
+ */
+const FEED_URL_LIMIT = 30;
+
+/**
+ * Calendar feed fetches one IP address may make in {@link WINDOW}.
+ *
+ * Google Calendar and Outlook fetch every subscriber's feed from a few shared
+ * addresses, so feeds are kept out of the anonymous and flood limits and get
+ * this much higher one instead.
+ */
+const FEED_IP_LIMIT = 20000;
 
 /** Rate-rule window. WAF counts requests inside this span. */
 const WINDOW = cdk.Duration.minutes(5);
@@ -82,6 +106,35 @@ const hasAuthorization = (): wafv2.CfnWebACL.StatementProperty => ({
     size: 1,
     textTransformations: [{ priority: 0, type: 'NONE' }],
   },
+});
+
+/**
+ * Matches requests that carry the website's access cookie.
+ *
+ * @returns A size constraint on that cookie's value.
+ */
+const hasAccessCookie = (): wafv2.CfnWebACL.StatementProperty => ({
+  sizeConstraintStatement: {
+    fieldToMatch: {
+      cookies: {
+        matchPattern: { includedCookies: [ACCESS_TOKEN_COOKIE] },
+        matchScope: 'VALUE',
+        oversizeHandling: 'MATCH',
+      },
+    },
+    comparisonOperator: 'GE',
+    size: 1,
+    textTransformations: [{ priority: 0, type: 'NONE' }],
+  },
+});
+
+/**
+ * Matches requests that carry an access token in either place.
+ *
+ * @returns An or-statement over the header and the cookie.
+ */
+const hasAccessToken = (): wafv2.CfnWebACL.StatementProperty => ({
+  orStatement: { statements: [hasAuthorization(), hasAccessCookie()] },
 });
 
 /**
@@ -136,21 +189,48 @@ const allOf = (
  *   distribution uses `/api/` so static files stay outside the limits.
  * @param socketPath - When set, WebSocket connects on this exact path get their
  *   own per-IP limit instead of the anonymous one.
+ * @param feedPrefix - When set, calendar feed fetches under this prefix get a
+ *   per-URL limit and a high per-IP limit instead of the anonymous and flood ones.
  * @returns WebACL rules in priority order.
  */
 export const apiRateLimitRules = (
   pathPrefix?: string,
   socketPath?: string,
+  feedPrefix?: string,
 ): wafv2.CfnWebACL.RuleProperty[] => {
   const prefix = pathPrefix === undefined ? undefined : uriStartsWith(pathPrefix);
   const socket = socketPath === undefined ? undefined : uriIs(socketPath);
-  const anonymous = { notStatement: { statement: hasAuthorization() } };
+  const feed = feedPrefix === undefined ? undefined : uriStartsWith(feedPrefix);
+  const anonymous = { notStatement: { statement: hasAccessToken() } };
   const notSocket = socket === undefined ? undefined : { notStatement: { statement: socket } };
+  const notFeed = feed === undefined ? undefined : { notStatement: { statement: feed } };
+  const feedRules =
+    feed === undefined
+      ? []
+      : [
+          rateRule('PerCalendarFeed', 5, {
+            rateBasedStatement: {
+              limit: FEED_URL_LIMIT,
+              evaluationWindowSec: WINDOW.toSeconds(),
+              aggregateKeyType: 'CUSTOM_KEYS',
+              customKeys: [{ uriPath: { textTransformations: [{ priority: 0, type: 'NONE' }] } }],
+              scopeDownStatement: feed,
+            },
+          }),
+          rateRule('CalendarFeedIp', 6, {
+            rateBasedStatement: {
+              limit: FEED_IP_LIMIT,
+              evaluationWindowSec: WINDOW.toSeconds(),
+              aggregateKeyType: 'IP',
+              scopeDownStatement: feed,
+            },
+          }),
+        ];
   const socketRules =
     socket === undefined
       ? []
       : [
-          rateRule('SocketConnectIp', 2, {
+          rateRule('SocketConnectIp', 3, {
             rateBasedStatement: {
               limit: SOCKET_CONNECT_IP_LIMIT,
               evaluationWindowSec: WINDOW.toSeconds(),
@@ -176,23 +256,41 @@ export const apiRateLimitRules = (
         scopeDownStatement: allOf([hasAuthorization(), prefix]),
       },
     }),
-    rateRule('PerAnonymousIp', 1, {
+    // The website sends no Authorization header; its token is in this cookie.
+    rateRule('PerAccessCookie', 1, {
+      rateBasedStatement: {
+        limit: TOKEN_LIMIT,
+        evaluationWindowSec: WINDOW.toSeconds(),
+        aggregateKeyType: 'CUSTOM_KEYS',
+        customKeys: [
+          {
+            cookie: {
+              name: ACCESS_TOKEN_COOKIE,
+              textTransformations: [{ priority: 0, type: 'NONE' }],
+            },
+          },
+        ],
+        scopeDownStatement: allOf([hasAccessCookie(), prefix]),
+      },
+    }),
+    rateRule('PerAnonymousIp', 2, {
       rateBasedStatement: {
         limit: ANONYMOUS_IP_LIMIT,
         evaluationWindowSec: WINDOW.toSeconds(),
         aggregateKeyType: 'IP',
-        scopeDownStatement: allOf([anonymous, prefix, notSocket]),
+        scopeDownStatement: allOf([anonymous, prefix, notSocket, notFeed]),
       },
     }),
     ...socketRules,
-    rateRule('PerIpFlood', 3, {
+    rateRule('PerIpFlood', 4, {
       rateBasedStatement: {
         limit: IP_FLOOD_LIMIT,
         evaluationWindowSec: WINDOW.toSeconds(),
         aggregateKeyType: 'IP',
-        ...(prefix === undefined ? {} : { scopeDownStatement: prefix }),
+        ...(allOf([prefix, notFeed]) === undefined ? {} : { scopeDownStatement: allOf([prefix, notFeed]) }),
       },
     }),
+    ...feedRules,
   ];
 };
 
@@ -204,6 +302,7 @@ export const apiRateLimitRules = (
  * @param name - The WebACL name and the top-level metric name.
  * @param pathPrefix - Optional viewer path prefix. See {@link apiRateLimitRules}.
  * @param socketPath - Optional WebSocket connect path. See {@link apiRateLimitRules}.
+ * @param feedPrefix - Optional calendar feed path prefix. See {@link apiRateLimitRules}.
  * @returns The WebACL.
  */
 export const rateLimitedWebAcl = (
@@ -212,6 +311,7 @@ export const rateLimitedWebAcl = (
   name: string,
   pathPrefix?: string,
   socketPath?: string,
+  feedPrefix?: string,
 ): wafv2.CfnWebACL =>
   new wafv2.CfnWebACL(scope, id, {
     name,
@@ -228,5 +328,5 @@ export const rateLimitedWebAcl = (
       metricName: name,
       sampledRequestsEnabled: true,
     },
-    rules: apiRateLimitRules(pathPrefix, socketPath),
+    rules: apiRateLimitRules(pathPrefix, socketPath, feedPrefix),
   });

@@ -26,18 +26,23 @@ export {
 export {
   buildAuthorizeUrl,
   buildLogoutUrl,
+  configuredSocialProviders,
   exchangeAuthorizationCode,
   generateOAuthState,
   generatePkcePair,
   getAuthCallbackUrl,
   getCognitoOAuthConfig,
   readOAuthIdClaims,
+  requestedSocialProvider,
   usableDisplayName,
   type OAuthIdClaims,
   type OAuthTokens,
 } from "./oauth.js";
 
 export {
+  ACCESS_COOKIE,
+  accessSetCookie,
+  clearAccessSetCookie,
   clearRefreshSetCookie,
   REFRESH_COOKIE,
   REFRESH_DELIVERY_HEADER,
@@ -46,6 +51,7 @@ export {
 } from "./refresh-cookie.js";
 
 export {
+  profileNeedsCompletion,
   toUserProfile,
   type IdentityProvider,
   type IdentityTokens,

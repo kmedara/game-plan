@@ -1,5 +1,6 @@
 /**
- * Team admin: settings, payments link, roster, join requests, invites, and permissions.
+ * Team admin: settings, album link, roster, plan, payments and waivers links, organizations link (when it is the only team),
+ * join requests, invites, and permissions.
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,6 +23,8 @@ import { membersQuery, permissionsQuery, teamQuery, updateTeamMutation } from '@
 import { useApp, useBrandTeam } from '@/src/state';
 import { TeamInvites } from '@/src/team-invites';
 import { TeamPermissions } from '@/src/team-permissions';
+import { TeamOrgSection } from '@/src/team-org';
+import { TeamPlanSection } from '@/src/team-plan';
 import { TeamRoster } from '@/src/team-roster';
 import { TeamColors } from '@/src/team-colors';
 import { TeamChatBackground } from '@/src/team-chat-background';
@@ -33,7 +36,7 @@ export default function TeamAdminScreen() {
   const { t } = useTranslation();
   const { teamId } = useLocalSearchParams<{ teamId: string }>();
   const router = useRouter();
-  const { api, setPreviewTheme } = useApp();
+  const { api, teams, setPreviewTheme } = useApp();
   const queryClient = useQueryClient();
   const id = teamId ?? '';
   useBrandTeam(id.length > 0 ? id : undefined);
@@ -221,6 +224,16 @@ export default function TeamAdminScreen() {
               />
             </>
           ) : null}
+          <View className="mb-2">
+            <Button
+              label={t('album.open')}
+              tone="secondary"
+              onPress={() => router.push({ pathname: '/teams/[teamId]/album', params: { teamId: id } })}
+            />
+          </View>
+          <TeamRoster teamId={id} members={members} onError={setError} />
+          <TeamPlanSection teamId={id} plan={teamLoaded.data?.plan} canManage={can('manage_billing')} />
+          <TeamOrgSection teamId={id} canManage={can('manage_billing')} />
           {can('manage_payments') ? (
             <Button
               label={t('payments.title')}
@@ -228,24 +241,37 @@ export default function TeamAdminScreen() {
               onPress={() => router.push({ pathname: '/teams/[teamId]/payments', params: { teamId: id } })}
             />
           ) : null}
-          <TeamRoster teamId={id} members={members} />
+          {can('manage_waivers') ? (
+            <Button
+              label={t('waivers.title')}
+              tone="secondary"
+              onPress={() => router.push({ pathname: '/teams/[teamId]/waivers', params: { teamId: id } })}
+            />
+          ) : null}
+          {teams.length === 1 && api.user?.accountKind === 'adult' ? (
+            <View className="mt-2">
+              <Button label={t('orgs.title')} tone="secondary" onPress={() => router.push('/orgs')} />
+            </View>
+          ) : null}
           {can('approve_join_requests') ? (
             <JoinRequests teamId={id} roles={roleRows} callerRole={callerRole} onError={setError} />
           ) : null}
           {can('invite_members') ? (
             <TeamInvites teamId={id} teamName={draft.name} callerRole={callerRole} onError={setError} />
           ) : null}
-          <TeamPermissions
-            teamId={id}
-            roles={roleRows}
-            setRoles={(update) =>
-              setRoles((current) => {
-                const rows = current ?? savedRoles;
-                return typeof update === 'function' ? update(rows) : update;
-              })
-            }
-            members={members}
-          />
+          {canWithRoles(callerRoles, permissionMatrix(savedRoles), 'manage_permissions') ? (
+            <TeamPermissions
+              teamId={id}
+              roles={roleRows}
+              setRoles={(update) =>
+                setRoles((current) => {
+                  const rows = current ?? savedRoles;
+                  return typeof update === 'function' ? update(rows) : update;
+                })
+              }
+              members={members}
+            />
+          ) : null}
         </>
       ) : null}
     </RefreshableScroll>

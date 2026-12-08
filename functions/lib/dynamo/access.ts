@@ -8,11 +8,13 @@ import {
   PutCommand,
   QueryCommand,
   TransactWriteCommand,
+  UpdateCommand,
   type QueryCommandInput,
   type TransactWriteCommandInput,
 } from "@aws-sdk/lib-dynamodb";
 import { TABLE_NAME } from "../names.js";
 import { getDocClient } from "./client.js";
+import { fieldUpdate, type FieldUpdateOptions } from "./field-update.js";
 import { TABLE_PK, TABLE_SK } from "./keys.js";
 
 /** Opaque cursor: base64url of the DynamoDB `LastEvaluatedKey`. */
@@ -94,6 +96,32 @@ export const putItem = async (
 };
 
 /**
+ * Changes only the given attributes of an existing item.
+ *
+ * @param pk - The partition key value.
+ * @param sk - The sort key value.
+ * @param fields - Attributes to change. `undefined` removes one.
+ * @param options - Version check or bump, and a list append; see {@link FieldUpdateOptions}.
+ * @returns The whole item as stored after the update.
+ * @throws `ConditionalCheckFailedException` when the item does not exist or a
+ *   version or append condition fails.
+ */
+export const updateFields = async <T extends Record<string, unknown>>(
+  pk: string,
+  sk: string,
+  fields: Record<string, unknown>,
+  options: FieldUpdateOptions = {},
+): Promise<T> => {
+  const result = await getDocClient().send(
+    new UpdateCommand({
+      ...fieldUpdate(pk, sk, fields, options),
+      ReturnValues: "ALL_NEW",
+    }),
+  );
+  return result.Attributes as T;
+};
+
+/**
  * Deletes one item by primary key.
  *
  * @param pk - The partition key value.
@@ -106,6 +134,36 @@ export const deleteItem = async (pk: string, sk: string): Promise<void> => {
       Key: { [TABLE_PK]: pk, [TABLE_SK]: sk },
     }),
   );
+};
+
+/**
+ * Adds one to a counter row unless it has reached the limit.
+ *
+ * @param pk - The partition key value.
+ * @param sk - The sort key value.
+ * @param limit - The count the row may not go past.
+ * @param ttl - Unix seconds when the row expires.
+ * @returns The new count.
+ * @throws `ConditionalCheckFailedException` when the count is already at the limit.
+ */
+export const incrementCounter = async (
+  pk: string,
+  sk: string,
+  limit: number,
+  ttl: number,
+): Promise<number> => {
+  const result = await getDocClient().send(
+    new UpdateCommand({
+      TableName: TABLE_NAME,
+      Key: { [TABLE_PK]: pk, [TABLE_SK]: sk },
+      UpdateExpression: "SET #ttl = :ttl ADD #count :one",
+      ConditionExpression: "attribute_not_exists(#count) OR #count < :limit",
+      ExpressionAttributeNames: { "#count": "count", "#ttl": "ttl" },
+      ExpressionAttributeValues: { ":one": 1, ":limit": limit, ":ttl": ttl },
+      ReturnValues: "UPDATED_NEW",
+    }),
+  );
+  return Number(result.Attributes?.count ?? 0);
 };
 
 /**

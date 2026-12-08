@@ -10,6 +10,7 @@ import {
   handleAcceptInvite,
   handleCreateInvite,
   handleDeleteInvite,
+  handleSendInvite,
   handleGetInvite,
   handleListInvites,
 } from './invites.js';
@@ -20,10 +21,25 @@ import {
   handleRejectJoinRequest,
 } from './join-requests.js';
 import { handleListTeams } from './list.js';
-import { handleAssignRole, handleGetMember, handleListMembers } from './members.js';
+import { handleAssignRole, handleGetMember, handleGetMemberMedical, handleListMembers } from './members.js';
 import { handleGetPermissions, handleUpdatePermissions } from './permissions.js';
 import { handleSetPositions } from './positions.js';
 import { handleUpdateTeam } from './update.js';
+import {
+  handleCreateWaiver,
+  handleCreateWaiverFromTemplate,
+  handleCreateWaiverPdfLink,
+  handleGetSignature,
+  handleGetWaiverPdf,
+  handleGetWaiver,
+  handleListMyWaivers,
+  handleListTeamWaiverTemplates,
+  handleListWaivers,
+  handleRecordPaperWaiver,
+  handleRemovePaperWaiver,
+  handleSignWaiver,
+  handleUpdateWaiver,
+} from './waivers.js';
 
 export {
   handleAcceptInvite,
@@ -35,6 +51,7 @@ export {
   handleDeleteInvite,
   handleGetInvite,
   handleGetMember,
+  handleGetMemberMedical,
   handleGetPermissions,
   handleGetTeam,
   handleListInvites,
@@ -43,9 +60,23 @@ export {
   handleListTeams,
   handleRejectJoinRequest,
   handleSearchDirectory,
+  handleSendInvite,
   handleSetPositions,
   handleUpdatePermissions,
   handleUpdateTeam,
+  handleCreateWaiver,
+  handleCreateWaiverFromTemplate,
+  handleCreateWaiverPdfLink,
+  handleGetSignature,
+  handleGetWaiver,
+  handleGetWaiverPdf,
+  handleListMyWaivers,
+  handleListTeamWaiverTemplates,
+  handleListWaivers,
+  handleRecordPaperWaiver,
+  handleRemovePaperWaiver,
+  handleSignWaiver,
+  handleUpdateWaiver,
 };
 
 /** Every teams HTTP route, matched by method and path. */
@@ -60,14 +91,29 @@ export const httpRoutes: readonly HttpRoute[] = [
   handleSetPositions,
   handleListMembers,
   handleGetMember,
+  handleGetMemberMedical,
   handleAssignRole,
   handleGetPermissions,
   handleUpdatePermissions,
   handleCreateInvite,
   handleListInvites,
+  handleSendInvite,
   handleDeleteInvite,
   handleCreateJoinRequest,
   handleListJoinRequests,
   handleApproveJoinRequest,
   handleRejectJoinRequest,
+  handleListMyWaivers,
+  handleListWaivers,
+  handleCreateWaiver,
+  handleListTeamWaiverTemplates,
+  handleCreateWaiverFromTemplate,
+  handleGetWaiver,
+  handleUpdateWaiver,
+  handleSignWaiver,
+  handleGetSignature,
+  handleCreateWaiverPdfLink,
+  handleGetWaiverPdf,
+  handleRecordPaperWaiver,
+  handleRemovePaperWaiver,
 ];
