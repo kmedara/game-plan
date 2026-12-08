@@ -4,6 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
+import Stripe from 'stripe';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FanoutJob, TeamPermission, TeamRole } from '@gameplan/types';
 import { DEFAULT_ROLE_PERMISSIONS } from '@gameplan/types';
@@ -254,6 +255,24 @@ describe('payments account', () => {
     fakeGateway.getAccount.mockResolvedValueOnce({ chargesEnabled: true, payoutsEnabled: true, detailsSubmitted: true });
     const after = await call(httpEvent('GET', `/payments/teams/${teamId}/account`, { headers: { authorization: player.authorization } }));
     expect(bodyOf(after)).toMatchObject({ connected: true, chargesEnabled: true });
+  });
+
+  it.each([
+    ['has not turned on Connect', "You can only create new accounts if you've signed up for Connect, which you can do at https://dashboard.stripe.com/connect."],
+    [
+      'has not turned on Accounts v1 support',
+      'Stripe no longer recommends Accounts v1 for new Connect integrations. Create connected accounts with POST /v2/core/accounts instead: https://docs.stripe.com/api/v2/core/accounts. If your integration requires v1 account creation for a supported compatibility scenario, enable Accounts v1 support in the Dashboard: https://dashboard.stripe.com/settings/developers/api-policies/feat_accounts_v1_support.',
+    ],
+  ])('reports payments as not configured when the platform %s', async (_case, message) => {
+    const admin = makeUser('adult', 'Admin');
+    const teamId = seedTeam([{ user: admin, role: 'team_admin' }]);
+    fakeGateway.createAccount.mockRejectedValueOnce(
+      new Stripe.errors.StripeInvalidRequestError({ type: 'invalid_request_error', message }),
+    );
+
+    const link = await call(httpEvent('POST', `/payments/teams/${teamId}/account/link`, { headers: { authorization: admin.authorization } }));
+    expect(link.statusCode).toBe(503);
+    expect(bodyOf(link)).toEqual({ error: 'payments_not_configured' });
   });
 });
 

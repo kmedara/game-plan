@@ -110,7 +110,7 @@ Stripe API version pinned in Terraform: `2026-08-26.dahlia` (must stay aligned w
 
 **Changing webhook events:** Add to `stripe.tf` and to the handler `switch`.
 
-**Not managed in Terraform:** Secret API key for Lambdas, default billing portal configuration (code uses account default).
+**Not managed in Terraform:** Secret API key for Lambdas, default billing portal configuration (code uses account default), turning on **Connect** for the platform account (once per Stripe account, in the [dashboard](https://dashboard.stripe.com/connect)), and turning on **Accounts v1 support** ([Settings → Developers → API policies](https://dashboard.stripe.com/settings/developers/api-policies/feat_accounts_v1_support)). Platforms new to Connect have v1 account creation off by default, and dues create Express accounts through v1 (`accounts.create`). Do both in test mode and in live mode. Until both are on, team payment setup fails and the API answers `503 payments_not_configured`.
 
 ## Subscriptions (product behavior)
 

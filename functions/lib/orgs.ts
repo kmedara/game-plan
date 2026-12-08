@@ -10,7 +10,7 @@
  *
  * A team keeps paying for its own plan while its organization is unpaid. Once
  * the organization's plan is active, the team's own subscription is cancelled
- * with the unused time refunded, and the organization's plan takes over.
+ * without a refund, and the organization's plan takes over.
  */
 
 import { effectivePlanTier } from '@gameplan/rules';
@@ -120,19 +120,18 @@ export const orgPlanIsPaid = (plan: OrgPlanItem | undefined): plan is OrgPlanIte
   plan !== undefined && effectivePlanTier(plan) !== 'free';
 
 /**
- * Cancels a team's own subscription, refunding unused time, and records it as
+ * Cancels a team's own subscription without a refund, and records it as
  * cancelled right away so a second check cannot cancel again before Stripe's
  * event arrives.
  *
  * @param teamId - The team.
- * @returns What was refunded, in minor units; `0` when it was not paying.
  */
-export const cancelOwnTeamPlan = async (teamId: string): Promise<number> => {
+export const cancelOwnTeamPlan = async (teamId: string): Promise<void> => {
   const current = await getItem<PlanItem>(teamPk(teamId), planSk());
   if (current === undefined || current.orgId !== undefined || current.tier === 'free' || current.status === 'canceled') {
-    return 0;
+    return;
   }
-  const { refundedCents } = await cancelTeamSubscription(teamId);
+  await cancelTeamSubscription(teamId);
   await putItem({
     [TABLE_PK]: teamPk(teamId),
     [TABLE_SK]: planSk(),
@@ -140,7 +139,6 @@ export const cancelOwnTeamPlan = async (teamId: string): Promise<number> => {
     status: 'canceled',
     updatedAt: new Date().toISOString(),
   });
-  return refundedCents;
 };
 
 /**
@@ -148,20 +146,19 @@ export const cancelOwnTeamPlan = async (teamId: string): Promise<number> => {
  *
  * While the organization is unpaid, only an earlier copy is cleared; a team
  * paying for its own plan keeps it. Once the organization is paid, the team's
- * own subscription is cancelled with a refund before the copy is written.
+ * own subscription is cancelled before the copy is written.
  *
  * @param orgId - The organization.
  * @param teamId - The member team.
  * @param plan - The organization's plan, when already loaded.
- * @returns What was refunded from the team's own plan, in minor units.
  */
-export const copyOrgPlanToTeam = async (orgId: string, teamId: string, plan?: OrgPlanItem): Promise<number> => {
+export const copyOrgPlanToTeam = async (orgId: string, teamId: string, plan?: OrgPlanItem): Promise<void> => {
   const source = plan ?? (await loadOrgPlan(orgId));
   if (!orgPlanIsPaid(source)) {
     await clearOrgPlanFromTeam(orgId, teamId);
-    return 0;
+    return;
   }
-  const refundedCents = await cancelOwnTeamPlan(teamId);
+  await cancelOwnTeamPlan(teamId);
   const item: PlanItem = {
     teamId,
     tier: source.tier,
@@ -173,7 +170,6 @@ export const copyOrgPlanToTeam = async (orgId: string, teamId: string, plan?: Or
     updatedAt: new Date().toISOString(),
   };
   await putItem({ [TABLE_PK]: teamPk(teamId), [TABLE_SK]: planSk(), ...item });
-  return refundedCents;
 };
 
 /**
@@ -190,7 +186,7 @@ export const clearOrgPlanFromTeam = async (orgId: string, teamId: string): Promi
 /**
  * Copies an organization's plan onto every member team, after a subscription change.
  *
- * Every team is tried even if one fails (say, a refund Stripe refuses); the
+ * Every team is tried even if one fails (say, a cancellation Stripe refuses); the
  * first failure is thrown afterwards so the webhook is retried. A retry skips
  * teams already done, since their own plans are marked cancelled.
  *

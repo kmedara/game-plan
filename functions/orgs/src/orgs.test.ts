@@ -1,6 +1,6 @@
 /**
  * Organizations: ownership, admins, teams joining and leaving (a paying team's
- * own plan is cancelled with a refund), admin access to member teams, plan
+ * own plan is cancelled without a refund), admin access to member teams, plan
  * copying, extra-team billing, and announcements.
  */
 
@@ -29,7 +29,7 @@ import {
 const { fanoutJobs, seatCalls, cancelled } = vi.hoisted(() => ({
   fanoutJobs: [] as Array<Record<string, unknown>>,
   seatCalls: [] as Array<[string, number]>,
-  cancelled: [] as Array<{ customerId: string; subscriptionId: string }>,
+  cancelled: [] as Array<{ subscriptionId: string }>,
 }));
 
 vi.mock('../../lib/dynamo/access.js', async () => (await import('../../lib/dynamo/memory-table.js')).memoryAccess);
@@ -128,7 +128,6 @@ describe('organizations', () => {
     cancelled.length = 0;
     setSubscriptionCanceller(async (input) => {
       cancelled.push(input);
-      return { refundedCents: 412 };
     });
     profile('owner', 'adult');
     profile('helper', 'adult');
@@ -194,7 +193,7 @@ describe('organizations', () => {
     expect((await loadTeamEntitlements('hawks')).tier).toBe('free');
   });
 
-  it('cancels a paying team’s own plan with a refund on joining, and leaves it on free after leaving', async () => {
+  it('cancels a paying team’s own plan without a refund on joining, and leaves it on free after leaving', async () => {
     seedTeam('hawks');
     memoryTable.put({ [TABLE_PK]: teamPk('hawks'), [TABLE_SK]: planSk(), teamId: 'hawks', tier: 'premium', status: 'active' });
     memoryTable.put({ [TABLE_PK]: teamPk('hawks'), [TABLE_SK]: billingSk(), teamId: 'hawks', customerId: 'cus_h', subscriptionId: 'sub_h' });
@@ -203,8 +202,9 @@ describe('organizations', () => {
     await call(orgs, 'POST', `/orgs/${orgId}/teams/hawks`, 'owner');
 
     const accepted = await call(orgs, 'POST', `/orgs/${orgId}/teams/hawks/accept`, 'hawks-admin');
-    expect(accepted.body).toMatchObject({ org: { orgId }, refundedCents: 412 });
-    expect(cancelled).toEqual([{ customerId: 'cus_h', subscriptionId: 'sub_h' }]);
+    expect(accepted.body).toMatchObject({ org: { orgId } });
+    expect(accepted.body).not.toHaveProperty('refundedCents');
+    expect(cancelled).toEqual([{ subscriptionId: 'sub_h' }]);
     expect((await loadTeamEntitlements('hawks')).tier).toBe('organization');
 
     await call(orgs, 'DELETE', `/orgs/${orgId}/teams/hawks`, 'hawks-admin');
@@ -229,7 +229,6 @@ describe('organizations', () => {
     cancelled.length = 0;
     setSubscriptionCanceller(async (input) => {
       cancelled.push(input);
-      return { refundedCents: 0 };
     });
     await join(orgId, 'owls');
     expect(cancelled).toEqual([]);
@@ -243,7 +242,7 @@ describe('organizations', () => {
     await call(orgs, 'POST', `/orgs/${orgId}/teams/hawks`, 'owner');
 
     const accepted = await call(orgs, 'POST', `/orgs/${orgId}/teams/hawks/accept`, 'hawks-admin');
-    expect(accepted.body).toMatchObject({ org: { orgId }, refundedCents: 0 });
+    expect(accepted.body).toMatchObject({ org: { orgId } });
     expect(cancelled).toEqual([]);
     expect((await loadTeamEntitlements('hawks')).tier).toBe('premium');
 
@@ -261,7 +260,7 @@ describe('organizations', () => {
       },
     });
     await applyBillingEvent(subscription(200));
-    expect(cancelled).toEqual([{ customerId: 'cus_h', subscriptionId: 'sub_h' }]);
+    expect(cancelled).toEqual([{ subscriptionId: 'sub_h' }]);
     expect((await loadTeamEntitlements('hawks')).tier).toBe('organization');
 
     // A repeated delivery does not cancel the team's plan again.
