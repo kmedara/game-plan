@@ -9,6 +9,6 @@
     "@gameplan/types": "*",
     "http-proxy": "^1.18.1",
     "swagger-ui-dist": "^5.33.1",
-    "ws": "^8.18.3"
+    "ws": "^8.23.1"
   }
 }
