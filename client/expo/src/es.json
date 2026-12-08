@@ -835,7 +835,9 @@
       "planRequired": "Esto necesita el plan de organización."
     },
     "account": {
-      "deleteFailed": "No se pudo eliminar tu cuenta. Inténtalo de nuevo."
+      "deleteFailed": "No se pudo eliminar tu cuenta. Inténtalo de nuevo.",
+      "underMinimumAge": "Debes tener 13 años o más para crear una cuenta. Pide a tu madre, padre o tutor que la cree por ti.",
+      "invalidBirthday": "Escribe una fecha de nacimiento válida."
     },
     "album": {
       "badType": "Ese tipo de archivo no se puede agregar. Usa una foto o un video MP4, MOV o WebM.",

@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 import type { UserProfile } from '@gameplan/types';
 import { BirthdayField } from '@/src/birthday-field';
 import { useApp } from '@/src/state';
+import { errorMessageKey } from '@/src/errors';
 import { Field, SubmitButton } from '@/src/ui';
 
 /** Cognito social sign-in stores the user id as the username. That is not a name. */
@@ -95,7 +96,19 @@ export default function CompleteProfileScreen() {
         {hasBirthday ? null : (
           <BirthdayField label={t('completeProfile.birthday')} value={birthday} onChange={setBirthday} />
         )}
-        <SubmitButton label={t('common.save')} onPress={submit} disabled={busy} />
+        <SubmitButton
+          label={t('common.save')}
+          onPress={submit}
+          disabled={busy}
+          message={(err) =>
+            t(
+              errorMessageKey(err, 'errors.common.requestFailed', {
+                under_minimum_age: 'errors.account.underMinimumAge',
+                invalid_birthday: 'errors.account.invalidBirthday',
+              }),
+            )
+          }
+        />
       </View>
     </View>
   );

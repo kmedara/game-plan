@@ -833,7 +833,9 @@
       "planRequired": "This needs the organization plan."
     },
     "account": {
-      "deleteFailed": "Could not delete your account. Try again."
+      "deleteFailed": "Could not delete your account. Try again.",
+      "underMinimumAge": "You need to be 13 or older to make an account. Ask a parent or guardian to set one up for you.",
+      "invalidBirthday": "Enter a real birthday."
     },
     "album": {
       "badType": "That file type can't be added. Use a photo, or an MP4, MOV, or WebM video.",
