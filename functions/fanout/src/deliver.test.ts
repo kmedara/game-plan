@@ -62,7 +62,9 @@ vi.mock('@aws-sdk/client-apigatewaymanagementapi', () => {
   return {
     ApiGatewayManagementApiClient: ApiGatewayManagementApiClientMock,
     GoneException,
-    PostToConnectionCommand: vi.fn((input: unknown) => ({ input })),
+    PostToConnectionCommand: vi.fn(function PostToConnectionCommand(input: unknown) {
+      return { input };
+    }),
   };
 });
 
