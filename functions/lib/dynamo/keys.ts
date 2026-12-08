@@ -142,6 +142,15 @@ export const teamInviteSk = (role: string): string => `INVITE#${role}`;
 /** Sort-key prefix for every invite on a team. */
 export const TEAM_INVITE_SK_PREFIX = 'INVITE#' as const;
 
+/**
+ * Sort key for one UTC day's count of invites GamePlan emailed or texted, on
+ * the team or the sender's partition. Not under `INVITE#`, so listing invites
+ * never returns it.
+ *
+ * @param day - The UTC date, `YYYY-MM-DD`.
+ */
+export const sentInvitesSk = (day: string): string => `SENT_INVITES#${day}`;
+
 /** Sort key for a join request under the team partition. */
 export const joinRequestSk = (requestId: string): string => `JOIN#${requestId}`;
 
@@ -198,7 +207,11 @@ export const LINEUP_SK_PREFIX = 'LINEUP#' as const;
 export const carpoolSk = (occurrenceStartsAt: string, eventId: string): string =>
   `CARPOOL#${occurrenceStartsAt}#${eventId}`;
 
-/** Sort-key prefix shared by every carpool on a team. */
+/** Volunteer sign-up slots for one occurrence. */
+export const signupsSk = (occurrenceStartsAt: string, eventId: string): string =>
+  `SIGNUPS#${occurrenceStartsAt}#${eventId}`;
+
+/** Sort-key prefix for every carpool row. */
 export const CARPOOL_SK_PREFIX = 'CARPOOL#' as const;
 
 /** `FIXTURE#<fixtureId>` — one shared game. */
@@ -222,16 +235,162 @@ export const FIXTURE_INVITE_SK_PREFIX = 'FIXTURE_INVITE#' as const;
 /** Partition that holds due reminder rows for every team. */
 export const REMINDERS_PK = 'REMINDERS' as const;
 
-/** Evening-before or hour-before reminder, ordered by the instant it is due. */
+/**
+ * One reminder for one occurrence, ordered by the instant it is due.
+ *
+ * `slot` names the reminder time, such as `evening18` or `before60`.
+ */
 export const reminderSk = (
   dueAt: string,
   eventId: string,
   occurrenceStartsAt: string,
-  kind: 'evening' | 'hour',
-): string => `REMINDER#${dueAt}#${eventId}#${occurrenceStartsAt}#${kind}`;
+  slot: string,
+): string => `REMINDER#${dueAt}#${eventId}#${occurrenceStartsAt}#${slot}`;
+
+/** `USER#<userId>` / `PREFS` — settings that follow the account. */
+export const prefsSk = (): string => 'PREFS';
+
+/** `ORG#<orgId>` — an organization: `META`, admins, teams, invites, plan, billing. */
+export const orgPk = (orgId: string): string => `ORG#${orgId}`;
+
+/** The organization's own row. */
+export const orgMetaSk = (): string => 'META';
+
+/** One organization admin. */
+export const orgAdminSk = (userId: UserId): string => `ADMIN#${userId}`;
+
+/** Sort-key prefix for every organization admin. */
+export const ORG_ADMIN_SK_PREFIX = 'ADMIN#' as const;
+
+/** One team in the organization; `pending` until the team's admin accepts. */
+export const orgTeamSk = (teamId: TeamId): string => `TEAM#${teamId}`;
+
+/** Sort-key prefix for every team in an organization. */
+export const ORG_TEAM_SK_PREFIX = 'TEAM#' as const;
+
+/** `TEAM#<teamId>` / `ORG` — the organization a team belongs to. */
+export const teamOrgSk = (): string => 'ORG';
+
+/** `TEAM#<teamId>` / `ORGINVITE#<orgId>` — an organization asked this team to join. */
+export const teamOrgInviteSk = (orgId: string): string => `ORGINVITE#${orgId}`;
+
+/** Sort-key prefix for every organization invitation on a team. */
+export const TEAM_ORG_INVITE_SK_PREFIX = 'ORGINVITE#' as const;
+
+/** `USER#<userId>` / `ORG#<orgId>` — an organization the user administers. */
+export const userOrgSk = (orgId: string): string => `ORG#${orgId}`;
+
+/** Sort-key prefix for every organization a user administers. */
+export const USER_ORG_SK_PREFIX = 'ORG#' as const;
+
+/** `USER#<userId>` / `MEDICAL` — emergency and medical info. */
+export const medicalSk = (): string => 'MEDICAL';
+
+/** One staff read of a member's emergency info, on the team partition. */
+export const medicalReadSk = (at: string, viewerId: UserId, memberId: UserId): string =>
+  `MEDREAD#${at}#${viewerId}#${memberId}`;
+
+/** Sort-key prefix for the team's emergency-info read log. */
+export const MEDICAL_READ_SK_PREFIX = 'MEDREAD#' as const;
+
+/** `USER#<userId>` / `FEED` — the person's calendar feed token. */
+export const userFeedSk = (): string => 'FEED';
+
+/** `FEED#<token>` — which person a calendar feed URL belongs to. */
+export const feedPk = (token: string): string => `FEED#${token}`;
+
+/** The single row under {@link feedPk}. */
+export const feedMetaSk = (): string => 'META';
 
 /** Sort-key prefix for every reminder row. */
 export const REMINDER_SK_PREFIX = 'REMINDER#' as const;
+
+/** Team row holding the paid plan (tier, status, period end). */
+export const planSk = (): string => 'PLAN';
+
+/** Sort key for one photo or video in a team's album. Ids sort oldest first. */
+export const albumItemSk = (itemId: string): string => `ALBUM#${itemId}`;
+
+/** Sort-key prefix for every item in a team's album. */
+export const ALBUM_SK_PREFIX = 'ALBUM#' as const;
+
+/**
+ * Sort key marking an object key as part of the team's album.
+ *
+ * Download checks read this one row, and adding the same upload twice fails on it.
+ */
+export const albumObjectSk = (objectKey: string): string => `ALBUM_OBJECT#${objectKey}`;
+
+/** Team row holding the bytes the album uses, with a version for concurrent adds. */
+export const albumUsageSk = (): string => 'ALBUM_USAGE';
+
+/**
+ * Pads a waiver version so sort-key order is version order.
+ *
+ * @param version - The version number.
+ * @returns Six digits.
+ */
+const waiverVersionPart = (version: number): string => String(version).padStart(6, '0');
+
+/** Sort key for one team waiver at its current version. */
+export const waiverSk = (waiverId: string): string => `WAIVER#${waiverId}`;
+
+/** Sort-key prefix for every waiver on a team. */
+export const WAIVER_SK_PREFIX = 'WAIVER#' as const;
+
+/** Sort key for the text of one waiver version. Written once, never changed. */
+export const waiverTextSk = (waiverId: string, version: number): string =>
+  `WAIVERTEXT#${waiverId}#${waiverVersionPart(version)}`;
+
+/**
+ * Sort key for one signature: one member, one version. Signing a new version
+ * adds a row, so earlier signatures stay on record.
+ */
+export const waiverSignatureSk = (waiverId: string, memberId: UserId, version: number): string =>
+  `WAIVERSIG#${waiverId}#${memberId}#${waiverVersionPart(version)}`;
+
+/** Sort-key prefix for every signature on one waiver, or one member's on it. */
+export const waiverSignatureSkPrefix = (waiverId: string, memberId?: UserId): string =>
+  memberId === undefined ? `WAIVERSIG#${waiverId}#` : `WAIVERSIG#${waiverId}#${memberId}#`;
+
+/** Sort-key prefix for every signature on a team. */
+export const WAIVER_SIGNATURE_SK_PREFIX = 'WAIVERSIG#' as const;
+
+/** Partition that holds dated waiver reminder rows for every team. */
+export const WAIVER_REMINDERS_PK = 'WAIVER_REMINDERS' as const;
+
+/** One waiver reminder, ordered by the calendar date it is due. */
+export const waiverReminderSk = (
+  sendOn: string,
+  teamId: TeamId,
+  waiverId: string,
+  kind: PaymentReminderKind,
+): string => `WAIVREMIND#${sendOn}#${teamId}#${waiverId}#${kind}`;
+
+/** Sort-key prefix for every waiver reminder row. */
+export const WAIVER_REMINDER_SK_PREFIX = 'WAIVREMIND#' as const;
+
+/**
+ * `TICKET#<id>` / `WAIVER_PDF` — a short-lived link to one signed waiver's PDF.
+ *
+ * A different sort key from socket tickets, so neither can stand in for the other.
+ */
+export const waiverPdfTicketSk = (): string => 'WAIVER_PDF';
+
+/** How long a waiver PDF link works, in seconds. Reusable until then, since some browsers fetch a download twice. */
+export const WAIVER_PDF_TICKET_TTL_SECONDS = 300;
+
+/** `ORG#<orgId>` / `WAIVER_TEMPLATE#<templateId>` — a waiver teams in the organization can copy. */
+export const orgWaiverTemplateSk = (templateId: string): string => `WAIVER_TEMPLATE#${templateId}`;
+
+/** Sort-key prefix for every waiver template in an organization. */
+export const ORG_WAIVER_TEMPLATE_SK_PREFIX = 'WAIVER_TEMPLATE#' as const;
+
+/** Row holding the Stripe Billing customer and subscription ids for a team. */
+export const billingSk = (): string => 'BILLING';
+
+/** `STRIPE_CUSTOMER#<customerId>` — which team a Billing customer pays for. */
+export const stripeCustomerPk = (customerId: string): string => `STRIPE_CUSTOMER#${customerId}`;
 
 /** Team row holding the connected Stripe account and its readiness flags. */
 export const teamStripeSk = (): string => 'STRIPE';
@@ -311,8 +470,24 @@ export const CHAT_MEMBER_SK_PREFIX = 'MEMBER#' as const;
 export const messageSk = (createdAtIso: string, messageId: string): string =>
   `MSG#${createdAtIso}#${messageId}`;
 
+/** A poll's definition, found by message id when someone votes. */
+export const pollSk = (messageId: string): string => `POLL#${messageId}`;
+
+/** One person's vote on a poll message. */
+export const pollVoteSk = (messageId: string, userId: UserId): string => `VOTE#${messageId}#${userId}`;
+
+/** Sort-key prefix for every vote on one poll. */
+export const pollVoteSkPrefix = (messageId: string): string => `VOTE#${messageId}#`;
+
 /** Sort-key prefix shared by every message in a chat. */
 export const MESSAGE_SK_PREFIX = 'MSG#' as const;
+
+/**
+ * Marks a media object key as attached to a message in this chat.
+ *
+ * Download checks read this one row instead of scanning the message history.
+ */
+export const chatAttachmentSk = (objectKey: string): string => `ATTACH#${objectKey}`;
 
 /**
  * `INVITE#<code>` — load an invite from the code in a shared link.

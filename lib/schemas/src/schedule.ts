@@ -3,6 +3,7 @@
  */
 
 import { eventTypeSchema, fixtureStatusSchema, gameSideSchema, rsvpStatusSchema } from './enums.js';
+import { httpsUrlSchema, webcalUrlSchema } from './links.js';
 import { teamPositionSchema } from './teams.js';
 import { z } from './zod.js';
 
@@ -60,11 +61,26 @@ const rejectGameFieldsOnOtherTypes = (
   }
 };
 
+/**
+ * Meetings and other events need a title. Practices and games are named from
+ * their type, side, and opponent, so the server ignores a title sent for them.
+ *
+ * @param body - A create body.
+ * @param ctx - The Zod issue collector.
+ */
+const requireTitleOnNamedTypes = (
+  body: { eventType: string; title?: string },
+  ctx: z.RefinementCtx,
+): void => {
+  if (body.eventType === 'practice' || body.eventType === 'game') return;
+  if (body.title === undefined) ctx.addIssue({ code: 'custom', message: 'title_required', path: ['title'] });
+};
+
 /** Body for creating a team event. */
 export const createEventBodySchema = z
   .object({
     eventType: eventTypeSchema,
-    title: z.string().min(1).max(200),
+    title: z.string().min(1).max(200).optional(),
     startsAt: z.string().datetime(),
     endsAt: z.string().datetime().optional(),
     location: z.string().max(500).optional(),
@@ -77,7 +93,8 @@ export const createEventBodySchema = z
   })
   .strict()
   .refine(hasPairedCoordinates, { message: 'coordinates_incomplete' })
-  .superRefine(rejectGameFieldsOnOtherTypes);
+  .superRefine(rejectGameFieldsOnOtherTypes)
+  .superRefine(requireTitleOnNamedTypes);
 
 /** Query for expanding events into a visible date window. */
 export const scheduleWindowQuerySchema = z.object({
@@ -218,12 +235,19 @@ export const lineupQuerySchema = z
   })
   .strict();
 
-/** Body for replacing a game lineup. */
+/**
+ * Body for replacing a game lineup.
+ *
+ * `version` is the one the editor loaded, omitted when it loaded no lineup or
+ * one saved before versions. A save based on an older lineup is refused with
+ * `lineup_changed` instead of replacing someone else's.
+ */
 export const lineupBodySchema = z
   .object({
     eventId: z.string().min(1),
     occurrenceStartsAt: z.string().datetime(),
     slots: z.array(lineupSlotSchema).max(30),
+    version: z.number().int().min(1).optional(),
   })
   .strict()
   .superRefine((body, ctx) => {
@@ -239,6 +263,8 @@ export const lineupResponseSchema = z
     eventId: z.string().min(1),
     occurrenceStartsAt: z.string().min(1),
     slots: z.array(lineupSlotSchema),
+    /** Send this back when saving. Omitted when nothing is stored, or for a lineup saved before versions. */
+    version: z.number().int().min(1).optional(),
   })
   .strict();
 
@@ -362,6 +388,19 @@ export const rsvpResponseSchema = z
     updatedAt: z.string().min(1),
   })
   .strict();
+
+/** `GET /schedule/feed` and `POST /schedule/feed/rotate`: the caller's private calendar link. */
+export const calendarFeedSchema = z
+  .object({
+    /** `https://` link for Google Calendar and Outlook. */
+    url: httpsUrlSchema,
+    /** `webcal://` link that Apple Calendar subscribes to. */
+    webcalUrl: webcalUrlSchema,
+  })
+  .strict();
+
+/** Inferred type for {@link calendarFeedSchema}. */
+export type CalendarFeed = z.infer<typeof calendarFeedSchema>;
 
 /** Inferred type for {@link recurrenceRuleSchema}. */
 export type RecurrenceRule = z.infer<typeof recurrenceRuleSchema>;

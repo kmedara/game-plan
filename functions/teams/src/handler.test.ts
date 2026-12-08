@@ -7,6 +7,7 @@ import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { memoryTable } from '../../lib/dynamo/memory-table.js';
 import type { AccountKind } from '@gameplan/types';
+import { TEAM_PERMISSIONS } from '@gameplan/types';
 import type { UserProfileItem } from '../../lib/auth/identity-provider.js';
 import { issueLocalTokens } from '../../lib/auth/local-jwt.js';
 import {
@@ -233,16 +234,7 @@ describe('teams handler (in-memory)', () => {
           roles: [
             {
               role: 'team_admin',
-              permissions: [
-                'manage_permissions',
-                'manage_team_settings',
-                'invite_members',
-                'approve_join_requests',
-                'assign_roles',
-                'manage_events',
-                'create_team_channels',
-                'manage_payments',
-              ],
+              permissions: [...TEAM_PERMISSIONS],
             },
             { role: 'coach', permissions: ['approve_join_requests', 'assign_roles'] },
           ],
@@ -411,16 +403,7 @@ describe('teams handler (in-memory)', () => {
           roles: [
             {
               role: 'team_admin',
-              permissions: [
-                'manage_permissions',
-                'manage_team_settings',
-                'invite_members',
-                'approve_join_requests',
-                'assign_roles',
-                'manage_events',
-                'create_team_channels',
-                'manage_payments',
-              ],
+              permissions: [...TEAM_PERMISSIONS],
             },
             { role: 'coach', permissions: ['manage_team_settings'] },
           ],
@@ -556,6 +539,34 @@ describe('teams handler (in-memory)', () => {
     expect(teams).toEqual([
       expect.objectContaining({ teamId, positions: ['Fly-half', 'Wing'] }),
     ]);
+  });
+
+  it('takes positions with accents and refuses other symbols', async () => {
+    const admin = seedUser('adult', 'Ada');
+    const created = await handler(
+      httpEvent('POST', '/teams', {
+        headers: { authorization: admin.authorization },
+        body: { name: 'U12 Hawks', timeZone: 'America/New_York' },
+      }),
+    );
+    const teamId = bodyOf(created).teamId;
+
+    const accented = await handler(
+      httpEvent('PUT', `/teams/${teamId}/positions`, {
+        headers: { authorization: admin.authorization },
+        body: { positions: ['Pívot', 'Défenseur central', 'Ala-pívot'] },
+      }),
+    );
+    expect(accented.statusCode).toBe(200);
+    expect(bodyOf(accented).positions).toEqual(['Pívot', 'Défenseur central', 'Ala-pívot']);
+
+    const symbol = await handler(
+      httpEvent('PUT', `/teams/${teamId}/positions`, {
+        headers: { authorization: admin.authorization },
+        body: { positions: ['Wing!'] },
+      }),
+    );
+    expect(symbol.statusCode).toBe(400);
   });
 
   it('returns health for the teams area', async () => {
@@ -721,16 +732,7 @@ describe('teams handler (in-memory)', () => {
           roles: [
             {
               role: 'team_admin',
-              permissions: [
-                'manage_permissions',
-                'manage_team_settings',
-                'invite_members',
-                'approve_join_requests',
-                'assign_roles',
-                'manage_events',
-                'create_team_channels',
-                'manage_payments',
-              ],
+              permissions: [...TEAM_PERMISSIONS],
             },
             { role: 'coach', permissions: ['manage_permissions'] },
           ],
