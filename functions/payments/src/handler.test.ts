@@ -4,6 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
+import Stripe from 'stripe';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FanoutJob, TeamPermission, TeamRole } from '@gameplan/types';
 import { DEFAULT_ROLE_PERMISSIONS } from '@gameplan/types';
@@ -255,6 +256,24 @@ describe('payments account', () => {
     const after = await call(httpEvent('GET', `/payments/teams/${teamId}/account`, { headers: { authorization: player.authorization } }));
     expect(bodyOf(after)).toMatchObject({ connected: true, chargesEnabled: true });
   });
+
+  it.each([
+    ['has not turned on Connect', "You can only create new accounts if you've signed up for Connect, which you can do at https://dashboard.stripe.com/connect."],
+    [
+      'has not turned on Accounts v1 support',
+      'Stripe no longer recommends Accounts v1 for new Connect integrations. Create connected accounts with POST /v2/core/accounts instead: https://docs.stripe.com/api/v2/core/accounts. If your integration requires v1 account creation for a supported compatibility scenario, enable Accounts v1 support in the Dashboard: https://dashboard.stripe.com/settings/developers/api-policies/feat_accounts_v1_support.',
+    ],
+  ])('reports payments as not configured when the platform %s', async (_case, message) => {
+    const admin = makeUser('adult', 'Admin');
+    const teamId = seedTeam([{ user: admin, role: 'team_admin' }]);
+    fakeGateway.createAccount.mockRejectedValueOnce(
+      new Stripe.errors.StripeInvalidRequestError({ type: 'invalid_request_error', message }),
+    );
+
+    const link = await call(httpEvent('POST', `/payments/teams/${teamId}/account/link`, { headers: { authorization: admin.authorization } }));
+    expect(link.statusCode).toBe(503);
+    expect(bodyOf(link)).toEqual({ error: 'payments_not_configured' });
+  });
 });
 
 describe('charges', () => {
@@ -443,14 +462,21 @@ describe('dues reminders', () => {
 
     expect(await runDuePaymentReminders(new Date('2030-03-06T15:00:00Z'))).toBe(0);
     expect(await runDuePaymentReminders(new Date('2030-03-07T15:00:00Z'))).toBe(1);
-    expect(enqueued).toEqual([
-      expect.objectContaining({
-        type: 'dues_reminder',
-        kind: 'upcoming',
-        userIds: expect.arrayContaining([club.adult.userId, club.guardian.userId]),
-      }),
-    ]);
-    expect((enqueued[0] as { userIds: string[] }).userIds).not.toContain(club.minor.userId);
+    // The adult pays their own and reads no name; the guardian reads whom they pay for.
+    expect(enqueued).toHaveLength(2);
+    expect(enqueued).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'dues_reminder', kind: 'upcoming', userIds: [club.adult.userId] }),
+        expect.objectContaining({
+          type: 'dues_reminder',
+          kind: 'upcoming',
+          userIds: [club.guardian.userId],
+          memberNames: ['Minor Mo'],
+        }),
+      ]),
+    );
+    const own = enqueued.find((job) => (job as { userIds: string[] }).userIds[0] === club.adult.userId);
+    expect((own as { memberNames?: string[] }).memberNames).toBeUndefined();
 
     await call(httpEvent('PATCH', offline, { headers: { authorization: club.admin.authorization }, body: { status: 'waived' } }));
     enqueued.length = 0;

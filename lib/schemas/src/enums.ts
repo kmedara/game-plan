@@ -36,6 +36,7 @@ export const TEAM_PERMISSIONS = [
   "create_team_channels",
   "manage_payments",
   "manage_waivers",
+  "manage_practice_plans",
   "manage_billing",
   "view_medical_info",
 ] as const;

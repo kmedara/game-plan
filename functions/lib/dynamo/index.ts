@@ -4,6 +4,7 @@
 
 export { getDocClient, resetDocClient } from './client.js';
 export {
+  batchGetItems,
   decodeCursor,
   deleteItem,
   encodeCursor,
@@ -85,6 +86,7 @@ export {
   chatPk,
   connectionSk,
   deviceSk,
+  deviceSummarySk,
   childSk,
   eventSk,
   fixtureInviteSk,
@@ -124,6 +126,13 @@ export {
   feedMetaSk,
   profileSk,
   rolePermissionsSk,
+  practicePlanSk,
+  PRACTICE_PLAN_SK_PREFIX,
+  practicePlanLinkSk,
+  PRACTICE_PLAN_LINK_SK_PREFIX,
+  practiceObjectSk,
+  orgPracticeLibrarySk,
+  ORG_PRACTICE_LIBRARY_SK_PREFIX,
   reminderSk,
   rsvpSk,
   rsvpSkLegacy,

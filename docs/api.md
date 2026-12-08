@@ -7,7 +7,7 @@ GamePlan’s product API is **Lambda function URLs** behind CloudFront at `/api/
 | Transport | CloudFront → function URL (no API Gateway on HTTP) | JWT verified in-function; client body hash on writes |
 | Structure | Typed `route()` pipeline per area | Literal path typos are runtime `404`s |
 | Data | Single DynamoDB table, on-demand | Queries must start at a partition key |
-| Side effects | SQS fan-out after write | Response returns before live delivery ([`realtime.md`](realtime.md)) |
+| Side effects | SNS fan-out after write | Response returns before live delivery ([`realtime.md`](realtime.md)) |
 
 **Public URL:** `https://<environment>.<domain>/api/<area>/<path>` ([`dns-and-hosting.md`](dns-and-hosting.md)).
 
@@ -27,9 +27,9 @@ Canonical list: `config/resources.json` and `infrastructure/lib/names.ts`. Areas
 | `places` | Yes | Geocoding (Google Maps server key) |
 | `payments` | Yes | Connect, dues, charges |
 | `billing` | Yes | Subscriptions, Checkout, portal |
-| `orgs` | Yes | Organizations, org billing, waiver templates |
+| `orgs` | Yes | Organizations, org billing, dashboard, waiver templates |
 | `socket` | No (WebSocket API) | `$connect` authorizer, keepalive |
-| `fanout` | No | SQS consumer; local `POST /fanout/deliver` |
+| `fanout` | No | Consumes the socket and push queues; local `POST /fanout/deliver` |
 
 **Separate public URLs** (not behind CloudFront OAC): Stripe webhooks (`stripe-payments-webhook`, `stripe-billing-webhook`), CSP report — [`stripe.md`](stripe.md).
 
