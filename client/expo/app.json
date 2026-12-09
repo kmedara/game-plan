@@ -59,7 +59,7 @@
       }
     },
     "android": {
-      "package": "com.gameplan.app",
+      "package": "com.kmgameplan.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0a6e38"
