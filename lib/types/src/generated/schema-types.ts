@@ -558,6 +558,51 @@ export type ExceptionEventBody = {
   side?: ('home' | 'away') | null;
 }
 
+export type FamilyChild = {
+  userId: string;
+  displayName: string;
+  teamIds: string[];
+}
+
+export type FamilyInvite = {
+  inviteId: string;
+  minorId: string;
+  adultId: string;
+  minorName?: string;
+  email?: string;
+}
+
+export type FamilyPerson = {
+  userId: string;
+  displayName: string;
+}
+
+export type FamilyResponse = {
+  guardians: {
+    userId: string;
+    displayName: string;
+  }[];
+  children: {
+    userId: string;
+    displayName: string;
+    teamIds: string[];
+  }[];
+  sentInvites: {
+    inviteId: string;
+    minorId: string;
+    adultId: string;
+    minorName?: string;
+    email?: string;
+  }[];
+  receivedInvites: {
+    inviteId: string;
+    minorId: string;
+    adultId: string;
+    minorName?: string;
+    email?: string;
+  }[];
+}
+
 export type FanoutJob =
   | {
       type: 'schedule_changed';
@@ -1630,6 +1675,7 @@ export type RsvpBody = {
   eventId: string;
   occurrenceStartsAt: string;
   status: 'going' | 'not_going' | 'maybe';
+  forUserId?: string;
 }
 
 export type RsvpResponse = {
@@ -1638,6 +1684,7 @@ export type RsvpResponse = {
   userId: string;
   status: 'going' | 'not_going' | 'maybe';
   updatedAt: string;
+  setBy?: string;
 }
 
 export type RsvpStatus = 'going' | 'not_going' | 'maybe';
@@ -1665,6 +1712,7 @@ export type ScheduleList = {
     rsvps: {
       userId: string;
       status: 'going' | 'not_going' | 'maybe';
+      setBy?: string;
     }[];
   }[];
 }
@@ -1688,6 +1736,7 @@ export type ScheduleOccurrence = {
   rsvps: {
     userId: string;
     status: 'going' | 'not_going' | 'maybe';
+    setBy?: string;
   }[];
 }
 

@@ -7,8 +7,9 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { rolesFromMembership } from '@gameplan/rules';
-import { RSVP_STATUSES, type Fixture, type RsvpStatus, type ScheduleOccurrence } from '@gameplan/types';
+import { RSVP_STATUSES, type Fixture, type ScheduleOccurrence } from '@gameplan/types';
 import { GameFixture } from '@/src/fixture-panel';
+import type { Kid } from '@/src/kids-on-team';
 import { appLocale } from '@/src/i18n';
 import { MapPicker } from '@/src/map-picker';
 import { mapsUrl, type MapsProvider } from '@/src/maps';
@@ -24,7 +25,7 @@ import { EventMeta } from './event-meta';
 import { SignupsSection } from './signups-section';
 import { LineupEditor } from './lineup-editor';
 import { PracticePlanSection } from './practice-plan-section';
-import { RsvpChoices, rsvpLabelKey, useHour12 } from './rsvp';
+import { KidRsvps, RsvpChoices, rsvpLabelKey, useHour12, type RsvpHandler } from './rsvp';
 
 export const EventDetail = ({
   item,
@@ -32,6 +33,7 @@ export const EventDetail = ({
   zone,
   teamName,
   userId,
+  kids = [],
   maps,
   canManage,
   canShare,
@@ -43,11 +45,13 @@ export const EventDetail = ({
   zone: string;
   teamName: string | undefined;
   userId: string | undefined;
+  /** Linked children on this team. */
+  kids?: readonly Kid[];
   maps: MapsProvider;
   canManage: boolean;
   canShare: boolean;
   fixture: Fixture | undefined;
-  onRsvp: (status: RsvpStatus) => Promise<void>;
+  onRsvp: RsvpHandler;
 }) => {
   const { t } = useTranslation();
   const { api } = useApp();
@@ -61,7 +65,10 @@ export const EventDetail = ({
   const short = roster.filter(
     (member) => rolesFromMembership(member).includes('player') && rsvpByUser.get(member.userId) !== 'going',
   ).length;
-  const nameOf = (id: string): string => byId.get(id)?.displayName ?? t('common.unknownPerson');
+  const nameOf = (id: string): string =>
+    byId.get(id)?.displayName ??
+    kids.find((kid) => kid.userId === id)?.displayName ??
+    t('common.unknownPerson');
   const openMaps = (): void => {
     if (item.location === undefined && item.latitude === undefined) return;
     const url = mapsUrl(
@@ -94,7 +101,8 @@ export const EventDetail = ({
         </View>
       ) : null}
       <Text className="mt-4 text-base font-semibold text-ink">{t('schedule.yourRsvp')}</Text>
-      <RsvpChoices mine={mine} onRsvp={onRsvp} />
+      <RsvpChoices mine={mine} onRsvp={(status) => onRsvp(status)} />
+      <KidRsvps item={item} kids={kids} onRsvp={onRsvp} />
       <Text className="mb-1 mt-4 text-base font-semibold text-ink">{t('schedule.attendance')}</Text>
       <Text className="mb-2 text-base text-muted">{t('schedule.short', { count: short })}</Text>
       <ErrorText message={error} />
@@ -110,6 +118,13 @@ export const EventDetail = ({
                 key={rsvp.userId}
                 userId={rsvp.userId}
                 name={nameOf(rsvp.userId)}
+                note={
+                  rsvp.setBy !== undefined && rsvp.setBy !== rsvp.userId
+                    ? rsvp.setBy === userId
+                      ? t('schedule.answeredByYou')
+                      : t('schedule.answeredBy', { name: nameOf(rsvp.setBy) })
+                    : undefined
+                }
                 member={byId.get(rsvp.userId)}
                 self={rsvp.userId === userId}
                 onError={setError}
@@ -132,7 +147,7 @@ export const EventDetail = ({
         ))}
       </View>
       <PracticePlanSection item={item} teamId={teamId} />
-      <SignupsSection item={item} teamId={teamId} userId={userId} canManage={canManage} />
+      <SignupsSection item={item} teamId={teamId} userId={userId} kids={kids} canManage={canManage} />
       <CarpoolSection
         item={item}
         teamId={teamId}

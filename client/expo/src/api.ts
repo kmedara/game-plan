@@ -31,6 +31,8 @@ import type {
   PollTally,
   PutSignupsBody,
   SignupsResponse,
+  FamilyResponse,
+  GuardianLink,
   MedicalInfo,
   MedicalInfoBody,
   MedicalPeople,
@@ -247,6 +249,26 @@ export class ApiClient {
 
   async putMedical(userId: string, body: MedicalInfoBody): Promise<MedicalInfo> {
     return this.request('PUT', `/identity/medical/${userId}`, body);
+  }
+
+  async getFamily(): Promise<FamilyResponse> {
+    return this.request('GET', '/identity/guardians');
+  }
+
+  async inviteGuardian(email: string): Promise<GuardianLink> {
+    return this.request('POST', '/identity/guardians', { email });
+  }
+
+  async acceptGuardianInvite(inviteId: string): Promise<GuardianLink> {
+    return this.request('POST', `/identity/guardians/${encodeURIComponent(inviteId)}/accept`);
+  }
+
+  async cancelGuardianInvite(inviteId: string): Promise<void> {
+    await this.request('DELETE', `/identity/guardians/invites/${encodeURIComponent(inviteId)}`);
+  }
+
+  async removeGuardianLink(otherUserId: string): Promise<void> {
+    await this.request('DELETE', `/identity/guardians/${encodeURIComponent(otherUserId)}`);
   }
 
   async getMemberMedical(teamId: string, userId: string): Promise<MemberMedical> {

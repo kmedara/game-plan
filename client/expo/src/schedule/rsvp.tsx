@@ -5,7 +5,8 @@
 import { useCalendars } from 'expo-localization';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { RSVP_STATUSES, type RsvpStatus } from '@gameplan/types';
+import { RSVP_STATUSES, type RsvpStatus, type ScheduleOccurrence } from '@gameplan/types';
+import type { Kid } from '@/src/kids-on-team';
 import { colors, fieldWash, fieldWashOpacity } from '@/src/theme';
 
 /** Row-action icon size and stroke. */
@@ -51,5 +52,37 @@ export const RsvpChoices = ({
         </Pressable>
       ))}
     </View>
+  );
+};
+
+/** Answers an RSVP for the caller, or for a child when `forUserId` is set. */
+export type RsvpHandler = (status: RsvpStatus, forUserId?: string) => Promise<void>;
+
+/**
+ * RSVP chips for each linked child on the team, under the guardian's own.
+ * The child can still change the answer; the list shows who answered last.
+ */
+export const KidRsvps = ({
+  item,
+  kids,
+  onRsvp,
+}: {
+  item: Pick<ScheduleOccurrence, 'rsvps'>;
+  kids: readonly Kid[];
+  onRsvp: RsvpHandler;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <>
+      {kids.map((kid) => (
+        <View key={kid.userId} className="mt-2">
+          <Text className="text-base font-semibold text-ink">{t('schedule.childRsvp', { name: kid.displayName })}</Text>
+          <RsvpChoices
+            mine={item.rsvps.find((rsvp) => rsvp.userId === kid.userId)?.status}
+            onRsvp={(status) => onRsvp(status, kid.userId)}
+          />
+        </View>
+      ))}
+    </>
   );
 };

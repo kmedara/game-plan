@@ -210,8 +210,53 @@ export const guardianLinkSchema = z
   })
   .strict();
 
+/** A person on the other side of a guardian link. */
+export const familyPersonSchema = z
+  .object({
+    userId: z.string().min(1),
+    displayName: z.string(),
+  })
+  .strict();
+
+/** A linked child, with the teams they are on. */
+export const familyChildSchema = z
+  .object({
+    userId: z.string().min(1),
+    displayName: z.string(),
+    teamIds: z.array(z.string().min(1)),
+  })
+  .strict();
+
+/** A guardian invite the caller sent (minor) or received (adult). */
+export const familyInviteSchema = z
+  .object({
+    inviteId: z.string().min(1),
+    minorId: z.string().min(1),
+    adultId: z.string().min(1),
+    /** The minor's name on an invite the caller received. */
+    minorName: z.string().optional(),
+    /** The adult's email on an invite the caller sent. */
+    email: z.string().optional(),
+  })
+  .strict();
+
+/** `GET /identity/guardians`: the caller's guardians, children, and pending invites. */
+export const familyResponseSchema = z
+  .object({
+    guardians: z.array(familyPersonSchema),
+    children: z.array(familyChildSchema),
+    /** Invites a minor sent and the adult has not yet answered. */
+    sentInvites: z.array(familyInviteSchema),
+    /** Invites to an adult that they have not yet answered. */
+    receivedInvites: z.array(familyInviteSchema),
+  })
+  .strict();
+
 /** Inferred type for {@link createGuardianInviteBodySchema}. */
 export type CreateGuardianInviteBody = z.infer<typeof createGuardianInviteBodySchema>;
+
+/** Inferred type for {@link familyResponseSchema}. */
+export type FamilyResponse = z.infer<typeof familyResponseSchema>;
 
 /** Inferred type for {@link guardianLinkSchema}. */
 export type GuardianLinkBody = z.infer<typeof guardianLinkSchema>;

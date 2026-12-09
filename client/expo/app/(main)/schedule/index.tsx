@@ -11,8 +11,9 @@ import { useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { deviceTimeZone, eventTypesOnDay, mergeSchedules, type TeamOccurrence } from '@/src/athlete-schedule';
-import { type EventResponse, type ScheduleList, type UpdateEventBody } from '@gameplan/types';
+import { type EventResponse, type RsvpStatus, type ScheduleList, type UpdateEventBody } from '@gameplan/types';
 import { IncomingFixtures } from '@/src/fixture-panel';
+import { kidsOnTeam, useFamily } from '@/src/kids-on-team';
 import { queryError } from '@/src/errors';
 import { appLocale } from '@/src/i18n';
 import type { MapsProvider } from '@/src/maps';
@@ -97,6 +98,27 @@ export default function ScheduleScreen() {
   const saveOccurrence = useMutation(saveOccurrenceMutation(api, queryClient));
   const cancelOccurrence = useMutation(cancelOccurrenceMutation(api, queryClient));
   const putRsvp = useMutation(rsvpMutation(api, queryClient));
+  const family = useFamily();
+  const answer = async (item: TeamOccurrence, status: RsvpStatus, forUserId?: string): Promise<void> => {
+    const me = api.user?.userId;
+    if (me === undefined) return;
+    const forChild = forUserId !== undefined && forUserId !== me;
+    try {
+      await putRsvp.mutateAsync({
+        teamId: item.teamId,
+        userId: forChild ? forUserId : me,
+        ...(forChild ? { setBy: me } : {}),
+        body: {
+          eventId: item.eventId,
+          occurrenceStartsAt: item.startsAt,
+          status,
+          ...(forChild ? { forUserId } : {}),
+        },
+      });
+    } catch {
+      setError(t('errors.event.rsvpFailed'));
+    }
+  };
   const manageable = useTeamsWithPermission('manage_events', teams.length > 0);
   const [error, setError] = useState<string | undefined>();
   const [addingTeamId, setAddingTeamId] = useState<string | undefined>();
@@ -192,6 +214,7 @@ export default function ScheduleScreen() {
             teamColor={brandColors(eventTeam?.theme).primary}
             teamName={singleTeam ? undefined : eventTeam?.name}
             userId={api.user?.userId}
+            kids={kidsOnTeam(family, item.teamId)}
             canManage={manageable.some((team) => team.teamId === item.teamId)}
             canDelete={manageable.some((team) => team.teamId === item.teamId) && item.fixtureId === undefined}
             onView={() => setViewingKey({ teamId: item.teamId, eventId: item.eventId, startsAt: item.startsAt })}
@@ -211,22 +234,7 @@ export default function ScheduleScreen() {
               }
               setScopePrompt({ kind: 'delete', item });
             }}
-            onRsvp={async (status) => {
-              if (api.user === undefined) return;
-              try {
-                await putRsvp.mutateAsync({
-                  teamId: item.teamId,
-                  userId: api.user.userId,
-                  body: {
-                    eventId: item.eventId,
-                    occurrenceStartsAt: item.startsAt,
-                    status,
-                  },
-                });
-              } catch {
-                setError(t('errors.event.rsvpFailed'));
-              }
-            }}
+            onRsvp={(status, forUserId) => answer(item, status, forUserId)}
           />
         );
       })}
@@ -253,26 +261,12 @@ export default function ScheduleScreen() {
             zone={teams.find((team) => team.teamId === viewing.teamId)?.timeZone ?? zone}
             teamName={singleTeam ? undefined : teams.find((team) => team.teamId === viewing.teamId)?.name}
             userId={api.user?.userId}
+            kids={kidsOnTeam(family, viewing.teamId)}
             maps={primaryMaps}
             canManage={manageable.some((team) => team.teamId === viewing.teamId)}
             canShare={manageable.some((team) => team.teamId === viewing.teamId)}
             fixture={fixtures.find((fixture) => fixture.fixtureId === viewing.fixtureId)}
-            onRsvp={async (status) => {
-              if (api.user === undefined) return;
-              try {
-                await putRsvp.mutateAsync({
-                  teamId: viewing.teamId,
-                  userId: api.user.userId,
-                  body: {
-                    eventId: viewing.eventId,
-                    occurrenceStartsAt: viewing.startsAt,
-                    status,
-                  },
-                });
-              } catch {
-                setError(t('errors.event.rsvpFailed'));
-              }
-            }}
+            onRsvp={(status, forUserId) => answer(viewing, status, forUserId)}
           />
         ) : null}
       </Sheet>

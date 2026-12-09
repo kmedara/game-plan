@@ -138,6 +138,7 @@ export const applyRsvpToSchedule = (
   occurrenceStartsAt: string,
   userId: string,
   status: RsvpBody['status'],
+  setBy?: string,
 ): ScheduleList | undefined => {
   if (current === undefined) return current;
   return {
@@ -146,14 +147,18 @@ export const applyRsvpToSchedule = (
       item.eventId === eventId && item.startsAt === occurrenceStartsAt
         ? {
             ...item,
-            rsvps: [...item.rsvps.filter((rsvp) => rsvp.userId !== userId), { userId, status }],
+            rsvps: [
+              ...item.rsvps.filter((rsvp) => rsvp.userId !== userId),
+              { userId, status, ...(setBy !== undefined ? { setBy } : {}) },
+            ],
           }
         : item,
     ),
   };
 };
 
-type RsvpVariables = { teamId: string; userId: string; body: RsvpBody };
+/** `userId` is whose answer it is; `setBy` the guardian answering for them. */
+type RsvpVariables = { teamId: string; userId: string; setBy?: string; body: RsvpBody };
 
 export const rsvpMutation = (api: Pick<ApiClient, 'putRsvp'>, queryClient: QueryClient) =>
   mutationOptions({
@@ -161,14 +166,14 @@ export const rsvpMutation = (api: Pick<ApiClient, 'putRsvp'>, queryClient: Query
     networkMode: 'online' as const,
     gcTime: PERSIST_MAX_AGE_MS,
     mutationFn: ({ teamId, body }: RsvpVariables) => api.putRsvp(teamId, body),
-    onMutate: async ({ teamId, userId, body }) => {
+    onMutate: async ({ teamId, userId, setBy, body }) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.teamSchedule(teamId) });
       const previous = queryClient.getQueriesData<ScheduleList>({
         queryKey: queryKeys.teamSchedule(teamId),
       });
       queryClient.setQueriesData<ScheduleList>(
         { queryKey: queryKeys.teamSchedule(teamId) },
-        (current) => applyRsvpToSchedule(current, body.eventId, body.occurrenceStartsAt, userId, body.status),
+        (current) => applyRsvpToSchedule(current, body.eventId, body.occurrenceStartsAt, userId, body.status, setBy),
       );
       return { previous };
     },
@@ -180,7 +185,8 @@ export const rsvpMutation = (api: Pick<ApiClient, 'putRsvp'>, queryClient: Query
     onSuccess: (saved, { teamId }) => {
       queryClient.setQueriesData<ScheduleList>(
         { queryKey: queryKeys.teamSchedule(teamId) },
-        (current) => applyRsvpToSchedule(current, saved.eventId, saved.occurrenceStartsAt, saved.userId, saved.status),
+        (current) =>
+          applyRsvpToSchedule(current, saved.eventId, saved.occurrenceStartsAt, saved.userId, saved.status, saved.setBy),
       );
     },
   });

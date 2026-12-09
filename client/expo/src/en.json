@@ -306,7 +306,10 @@
     "fixtureUseGame": "Use {{title}}",
     "fixtureDecline": "Decline",
     "fixtureUnlink": "Unlink",
-    "fixtureThread": "Game thread"
+    "fixtureThread": "Game thread",
+    "childRsvp": "{{name}}'s RSVP",
+    "answeredBy": "answered by {{name}}",
+    "answeredByYou": "answered by you"
   },
   "addEvent": {
     "eventType": "Event type",
@@ -625,6 +628,23 @@
     "reset": "Reset link",
     "resetDone": "Link reset. Subscribe again with the new one."
   },
+  "family": {
+    "title": "Family",
+    "minorHint": "Invite a parent or guardian by the email on their GamePlan account. Once they accept, they can RSVP, sign up, pay dues, and sign waivers for you.",
+    "adultHint": "Your child invites you from their own profile. Once you accept, you can RSVP, sign up, pay dues, and sign waivers for them.",
+    "invitedYou": "{{name}} asked you to be their parent or guardian.",
+    "accept": "Accept",
+    "decline": "Decline",
+    "yourChild": "Your child",
+    "yourGuardian": "Parent or guardian",
+    "remove": "Remove",
+    "removeConfirm": "Tap again to remove",
+    "waiting": "Waiting for them to accept",
+    "withdraw": "Withdraw",
+    "guardianEmail": "Parent or guardian email",
+    "guardianEmailPlaceholder": "parent@example.com",
+    "invite": "Send invite"
+  },
   "emergency": {
     "title": "Emergency info",
     "hint": "Allergies, conditions, and who to call. Coaches can see it on teams where they are allowed to, and each look is recorded.",
@@ -659,7 +679,9 @@
     "leave": "Cancel my sign-up",
     "remove": "Remove",
     "addFirst": "Add sign-ups (snacks, scorekeeper, drivers)",
-    "edit": "Edit sign-ups"
+    "edit": "Edit sign-ups",
+    "takeFor": "Sign up {{name}}",
+    "leaveFor": "Take {{name}} off"
   },
   "polls": {
     "button": "Poll",
@@ -919,6 +941,17 @@
       "storageFull": "The album is out of storage.",
       "videoTooLarge": "Videos can be up to 1 GB.",
       "videoTooLong": "Videos can be up to 10 minutes long."
+    },
+    "family": {
+      "notFound": "No adult GamePlan account uses that email. Ask them to sign up first, then invite them again.",
+      "mustBeAdult": "That account belongs to someone under 18. Invite an adult.",
+      "alreadyLinked": "They are already linked to you.",
+      "alreadyInvited": "You already invited them. Waiting for them to accept.",
+      "badEmail": "Enter a valid email address.",
+      "inviteFailed": "Could not send the invite. Try again.",
+      "acceptFailed": "Could not accept the invite. Try again.",
+      "declineFailed": "Could not cancel the invite. Try again.",
+      "removeFailed": "Could not remove the link. Try again."
     }
   }
 }

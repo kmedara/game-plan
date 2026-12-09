@@ -7,6 +7,7 @@ import { rolesFromMembership } from '@gameplan/rules';
 import { findProfileByEmail, getProfile } from './auth/index.js';
 import {
   CHILD_SK_PREFIX,
+  GUARDIAN_INVITE_SK_PREFIX,
   GUARDIAN_SK_PREFIX,
   TABLE_PK,
   TABLE_SK,
@@ -29,6 +30,14 @@ export type GuardianInvite = {
   minorId: string;
   adultId: string;
   email: string;
+};
+
+/** The caller's guardians, children, and pending invites. */
+export type Family = {
+  guardians: Array<{ userId: string; displayName: string }>;
+  children: Array<{ userId: string; displayName: string; teamIds: string[] }>;
+  sentInvites: Array<GuardianInvite>;
+  receivedInvites: Array<Omit<GuardianInvite, 'email'> & { minorName: string }>;
 };
 
 /** Confirmed link. */
@@ -102,6 +111,8 @@ export const createGuardianInvite = async (
 
   const existing = await listGuardianIds(minorId);
   if (existing.includes(adult.userId)) throw new Error('guardian_already_linked');
+  const pending = await queryBySkPrefix<InviteItem>(userPk(minorId), GUARDIAN_INVITE_SK_PREFIX);
+  if (pending.some((row) => row.adultId === adult.userId)) throw new Error('guardian_already_invited');
 
   const invite: InviteItem = {
     [TABLE_PK]: userPk(adult.userId),
@@ -214,4 +225,62 @@ export const removeGuardianLink = async (callerId: string, otherUserId: string):
   if (adultId === undefined) throw new Error('guardian_not_linked');
   await deleteItem(userPk(otherUserId), guardianSk(adultId));
   await deleteItem(userPk(adultId), childSk(otherUserId));
+};
+
+/**
+ * Lists the caller's guardians, children (with the teams each is on), and
+ * guardian invites still waiting for an answer.
+ *
+ * @param userId - The signed-in user.
+ * @returns The caller's family.
+ */
+export const listFamily = async (userId: string): Promise<Family> => {
+  const [guardianIds, childIds, invites] = await Promise.all([
+    listGuardianIds(userId),
+    listChildIds(userId),
+    queryBySkPrefix<InviteItem>(userPk(userId), GUARDIAN_INVITE_SK_PREFIX),
+  ]);
+  const nameOf = async (id: string): Promise<string> => (await getProfile(id))?.displayName ?? '';
+  const guardians = await Promise.all(
+    guardianIds.map(async (id) => ({ userId: id, displayName: await nameOf(id) })),
+  );
+  const children = await Promise.all(
+    childIds.map(async (id) => {
+      const teams = await queryBySkPrefix<UserTeamItem>(userPk(id), USER_TEAM_SK_PREFIX);
+      return {
+        userId: id,
+        displayName: await nameOf(id),
+        teamIds: teams.map((row) => row.teamId).filter((teamId): teamId is string => typeof teamId === 'string'),
+      };
+    }),
+  );
+  const sentInvites = invites
+    .filter((invite) => invite.minorId === userId)
+    .map(({ inviteId, minorId, adultId, email }) => ({ inviteId, minorId, adultId, email }));
+  const receivedInvites = await Promise.all(
+    invites
+      .filter((invite) => invite.adultId === userId)
+      .map(async ({ inviteId, minorId, adultId }) => ({
+        inviteId,
+        minorId,
+        adultId,
+        minorName: await nameOf(minorId),
+      })),
+  );
+  return { guardians, children, sentInvites, receivedInvites };
+};
+
+/**
+ * Withdraws (the minor) or declines (the adult) a pending guardian invite.
+ *
+ * @param inviteId - The invite id.
+ * @param callerId - The signed-in user, on either side of the invite.
+ */
+export const cancelGuardianInvite = async (inviteId: string, callerId: string): Promise<void> => {
+  const invite = await getItem<InviteItem>(userPk(callerId), guardianInviteSk(inviteId));
+  if (invite === undefined || (invite.adultId !== callerId && invite.minorId !== callerId)) {
+    throw new Error('guardian_invite_not_found');
+  }
+  await deleteItem(userPk(invite.adultId), guardianInviteSk(inviteId));
+  await deleteItem(userPk(invite.minorId), guardianInviteSk(inviteId));
 };

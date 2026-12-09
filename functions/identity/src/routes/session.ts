@@ -103,7 +103,8 @@ export const mapError = (error: unknown): APIGatewayProxyStructuredResultV2 | un
     case 'forbidden':
       return forbidden(error.message === 'forbidden' ? 'forbidden' : error.message);
     case 'guardian_already_linked':
-      return conflict('guardian_already_linked');
+    case 'guardian_already_invited':
+      return conflict(error.message);
     case 'guardian_not_linked':
       return badRequest('guardian_not_linked');
     case 'invalid_body':

@@ -47,6 +47,7 @@ export const mapScheduleError = areaErrors((error) => {
     case "fixture_linked":
     case "signup_full":
     case "signup_member_not_found":
+    case "rsvp_member_not_found":
     case "signup_capacity_below_claims":
       return badRequest(error.message);
     case "sport_mismatch":

@@ -1,5 +1,5 @@
 /**
- * Profile photo, phone, positions, notifications, reminder times, calendar sync, emergency info,
+ * Profile photo, phone, positions, notifications, reminder times, calendar sync, family links, emergency info,
  * dues and waivers links, theme note, and sign-out.
  */
 
@@ -17,6 +17,7 @@ import { PROFILE_PHOTO_MAX_DIMENSION, pickAndUploadImage, useDownloadUrl } from 
 import { ReminderSettings } from '@/src/reminder-settings';
 import { CalendarSync } from '@/src/calendar-sync';
 import { EmergencyInfoSection } from '@/src/emergency-info';
+import { FamilySection } from '@/src/family-section';
 import { loadPushStatus, registerPush, type PushStatus } from '@/src/push';
 import { isOwed } from '@/src/payment-status';
 import { myDuesQuery } from '@/src/queries/payments';
@@ -202,6 +203,7 @@ export default function ProfileScreen() {
       <NotificationSettings status={notifications} onEnable={async () => setNotifications(await registerPush(api))} />
       <ReminderSettings />
       <CalendarSync />
+      <FamilySection />
       <EmergencyInfoSection />
       {(dues.data?.length ?? 0) > 0 ? (
         <View className="mt-2">

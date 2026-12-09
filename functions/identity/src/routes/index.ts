@@ -7,7 +7,9 @@ import { handleCompleteProfile } from './complete-profile.js';
 import { handleConfirmRegistration, handleResendConfirmation } from './confirm.js';
 import {
   handleAcceptGuardianInvite,
+  handleCancelGuardianInvite,
   handleCreateGuardianInvite,
+  handleListFamily,
   handleRemoveGuardianLink,
 } from './guardians.js';
 import { handleDeleteAccount } from './delete-account.js';
@@ -31,6 +33,8 @@ import { handleUpdateProfile } from './update-profile.js';
 
 export {
   handleAcceptGuardianInvite,
+  handleCancelGuardianInvite,
+  handleListFamily,
   handleCompleteProfile,
   handleConfirmRegistration,
   handleCreateGuardianInvite,
@@ -73,8 +77,10 @@ export const httpRoutes: readonly HttpRoute[] = [
   handleOAuthLogout,
   handleOAuthExchange,
   handleCompleteProfile,
+  handleListFamily,
   handleCreateGuardianInvite,
   handleAcceptGuardianInvite,
+  handleCancelGuardianInvite,
   handleRemoveGuardianLink,
   handleUpdateProfile,
   handleGetPreferences,

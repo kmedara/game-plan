@@ -25,6 +25,7 @@ How GamePlan is put together, and the costs of those choices. Setup and deploy s
   - [Recurring events](#recurring-events)
   - [Reminder times](#reminder-times)
   - [Calendar sync](#calendar-sync)
+  - [Guardian links](#guardian-links)
   - [Emergency and medical info](#emergency-and-medical-info)
   - [Volunteer sign-ups](#volunteer-sign-ups)
   - [Invites sent by GamePlan](#invites-sent-by-gameplan)
@@ -171,6 +172,15 @@ Each date is its own `VEVENT` with a UTC start and a stable UID (`<team>-<event>
 - **Why:** calendar apps cannot sign in. Single events avoid differences in how apps read repeat rules, exceptions, and time zones; a cancelled or moved date just changes on the next fetch. A UID per date keeps an edited date the same event in the calendar.
 - **Cost:** anyone holding the link sees that schedule, including children's; the app says so next to the link. Google refreshes on its own schedule, often every 8 to 24 hours, so changes are slow to appear there. Each fetch reads every team's events and RSVPs for about seven months.
 
+### Guardian links
+
+A minor (13 to 17) invites an adult by the email on their account (`POST /identity/guardians`). The invite sits on both partitions as `GUARDIAN_INVITE#<id>` until the adult accepts it, or either side withdraws or declines it (`DELETE /identity/guardians/invites/:inviteId`). Accepting writes `GUARDIAN#<adult>` on the minor and `CHILD#<minor>` on the adult. `GET /identity/guardians` returns the caller's guardians, children with the teams each is on, and both kinds of pending invite; the profile's Family section is built on it.
+
+A linked guardian who is on the team answers an RSVP for a child (`forUserId` on `PUT /schedule/teams/:teamId/rsvps`). The row keeps `setBy`, so the attendance list shows who answered, and the child can still change it. The same guardian check covers volunteer sign-ups, dues, and waivers.
+
+- **Why:** the minor starts the link, so an adult cannot attach themselves to a child they found on a roster. One read per partition lists everything the Family section shows.
+- **Cost:** nothing tells the adult an invite is waiting except the Family section. A guardian who is not on the child's team cannot see that team's schedule in the app yet, only in the calendar feed. Children under 13 cannot have accounts.
+
 ### Emergency and medical info
 
 One record per person at `USER#<id>` / `MEDICAL` (`functions/lib/medical.ts`): allergies, conditions, medications, insurance, notes, and up to four contacts, phones stored in E.164. It follows the person, not a team. An adult keeps their own; a minor's guardians keep theirs, and the minor can read it (`canEditMedicalInfo`, `canReadOwnMedicalInfo` in `lib/rules`). `GET /identity/medical` returns the caller and each linked child, which is also how the app learns who a guardian's children are.
@@ -185,7 +195,7 @@ Staff read through a team: `GET /teams/:teamId/members/:userId/medical` needs `v
 Staff with `manage_events` add slots to one occurrence ("Snacks, 1", "Drivers, 3"); any member takes or gives up a place. All slots of an occurrence share one row, `SIGNUPS#<occurrence>#<eventId>`, like carpools. Replacing the list keeps the people on slots that stay and refuses to shrink a slot below them. A guardian may sign up a child; staff may remove anyone. People on a slot, and whoever signed them up, get the event's reminders without an RSVP. Each change sends `signups_changed` over the socket (no push).
 
 - **Why:** one read shows the whole occurrence, and every write is conditional on the row's `version`, so two parents taking the last place at once cannot both get it; the loser sees `condition_failed` and retries. Unlike carpool seats, claims are not queued offline, since a claim replayed hours later could take a place that is gone.
-- **Cost:** concurrent edits to different slots of one occurrence also collide and one retries. The app signs up the caller only; the guardian-for-child path is in the API, not yet a screen.
+- **Cost:** concurrent edits to different slots of one occurrence also collide and one retries. A guardian on the team sees a "Sign up" line for each linked child under every slot.
 
 ### Invites sent by GamePlan
 

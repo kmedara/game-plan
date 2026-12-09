@@ -8,14 +8,14 @@
 import Pencil from 'lucide-react-native/icons/pencil';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import type { RsvpStatus } from '@gameplan/types';
 import type { TeamOccurrence } from '@/src/athlete-schedule';
+import type { Kid } from '@/src/kids-on-team';
 import { appLocale } from '@/src/i18n';
 import { clockLabel } from '@/src/schedule-calendar';
 import { TrashIcon } from '@/src/team-media';
 import { eventLabel } from './event-label';
 import { EventMeta } from './event-meta';
-import { ICON, RsvpChoices, useHour12 } from './rsvp';
+import { ICON, KidRsvps, RsvpChoices, useHour12, type RsvpHandler } from './rsvp';
 
 export const EventRow = ({
   item,
@@ -23,6 +23,7 @@ export const EventRow = ({
   teamColor,
   teamName,
   userId,
+  kids = [],
   canManage,
   canDelete,
   onView,
@@ -35,12 +36,14 @@ export const EventRow = ({
   teamColor: string;
   teamName: string | undefined;
   userId: string | undefined;
+  /** Linked children on this team, answered for under the caller's own RSVP. */
+  kids?: readonly Kid[];
   canManage: boolean;
   canDelete: boolean;
   onView: () => void;
   onEdit: () => void;
   onDelete: () => void;
-  onRsvp: (status: RsvpStatus) => Promise<void>;
+  onRsvp: RsvpHandler;
 }) => {
   const { t } = useTranslation();
   const hour12 = useHour12();
@@ -69,7 +72,8 @@ export const EventRow = ({
         ) : null}
       </Pressable>
       <View>
-        <RsvpChoices mine={mine} onRsvp={onRsvp} />
+        <RsvpChoices mine={mine} onRsvp={(status) => onRsvp(status)} />
+        <KidRsvps item={item} kids={kids} onRsvp={onRsvp} />
       </View>
       {canManage ? (
         <View className="absolute right-2 top-2 flex-row items-center">

@@ -49,6 +49,9 @@ export const CHILD_SK_PREFIX = 'CHILD#' as const;
 /** Pending guardian invite under the minor's partition. */
 export const guardianInviteSk = (inviteId: string): string => `GUARDIAN_INVITE#${inviteId}`;
 
+/** Sort-key prefix for every pending guardian invite on one partition. */
+export const GUARDIAN_INVITE_SK_PREFIX = 'GUARDIAN_INVITE#' as const;
+
 /** Sort key for a team membership under the user partition. */
 export const userTeamSk = (teamId: TeamId): string => `TEAM#${teamId}`;
 
