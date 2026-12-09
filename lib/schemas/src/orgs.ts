@@ -3,14 +3,15 @@
  */
 
 import { displayNameSchema } from './display-name.js';
+import { gameSideSchema, teamRoleSchema } from './enums.js';
 import { teamPlanSchema } from './plans.js';
 import { z } from './zod.js';
 
 /** Teams an organization plan includes before each extra team is billed. */
 export const ORG_INCLUDED_TEAMS = 5;
 
-/** Most teams one organization may hold. */
-export const MAX_ORG_TEAMS = 200;
+/** Most teams one organization may hold, joined and invited together. */
+export const MAX_ORG_TEAMS = 50;
 
 /** Most admins one organization may have. */
 export const MAX_ORG_ADMINS = 20;
@@ -73,13 +74,76 @@ export const orgDetailSchema = orgSummarySchema
   })
   .strict();
 
+/** Days ahead the dashboard lists games for. */
+export const ORG_DASHBOARD_DAYS = 14;
+
+/** Most games the dashboard lists, soonest first. */
+export const MAX_ORG_DASHBOARD_GAMES = 50;
+
+/** One open waiver on a member team that someone still has to sign. */
+export const orgDashboardWaiverSchema = z
+  .object({
+    waiverId: z.string().min(1),
+    title: z.string().min(1),
+    dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u, 'invalid_date').optional(),
+    members: z.number().int().min(0),
+    missing: z.number().int().min(1),
+  })
+  .strict();
+
+/** One joined team on the dashboard: who coaches it and what is unsigned. */
+export const orgDashboardTeamSchema = z
+  .object({
+    teamId: z.string().min(1),
+    name: z.string().min(1),
+    sport: z.string().optional(),
+    memberCount: z.number().int().min(0),
+    /** Members holding `team_admin` or `coach`, by name. */
+    staff: z.array(
+      z.object({ userId: z.string().min(1), displayName: displayNameSchema, roles: z.array(teamRoleSchema).min(1) }).strict(),
+    ),
+    /** Open waivers with at least one member missing, soonest due first. */
+    waivers: z.array(orgDashboardWaiverSchema),
+    /** Members missing a signature, summed over those waivers. */
+    missingSignatures: z.number().int().min(0),
+  })
+  .strict();
+
+/** One upcoming game on a member team. */
+export const orgDashboardGameSchema = z
+  .object({
+    teamId: z.string().min(1),
+    teamName: z.string().min(1),
+    eventId: z.string().min(1),
+    title: z.string().min(1),
+    startsAt: z.string().min(1),
+    endsAt: z.string().min(1).optional(),
+    location: z.string().optional(),
+    opponentName: z.string().optional(),
+    side: gameSideSchema.optional(),
+  })
+  .strict();
+
+/** `GET /orgs/:orgId/dashboard`: the club at a glance. Needs the organization plan. */
+export const orgDashboardSchema = z
+  .object({
+    orgId: z.string().min(1),
+    /** The game window, inclusive. */
+    from: z.string().min(1),
+    to: z.string().min(1),
+    /** Joined teams, by name. */
+    teams: z.array(orgDashboardTeamSchema),
+    /** Games in the window across every team, soonest first, at most {@link MAX_ORG_DASHBOARD_GAMES}. */
+    games: z.array(orgDashboardGameSchema),
+    missingSignatures: z.number().int().min(0),
+  })
+  .strict();
+
 /** `GET /orgs/teams/:teamId`: the team's organization, and invitations it can accept. */
 export const teamOrgStatusSchema = z
   .object({
     org: z.object({ orgId: z.string().min(1), name: z.string().min(1) }).strict().optional(),
     invites: z.array(z.object({ orgId: z.string().min(1), name: z.string().min(1) }).strict()),
-    /** On accepting: what was refunded from the team's own cancelled plan, in minor units. */
-    refundedCents: z.number().int().min(0).optional(),
   })
   .strict();
 
@@ -114,6 +178,18 @@ export type OrgTeam = z.infer<typeof orgTeamSchema>;
 
 /** Inferred type for {@link orgDetailSchema}. */
 export type OrgDetail = z.infer<typeof orgDetailSchema>;
+
+/** Inferred type for {@link orgDashboardWaiverSchema}. */
+export type OrgDashboardWaiver = z.infer<typeof orgDashboardWaiverSchema>;
+
+/** Inferred type for {@link orgDashboardTeamSchema}. */
+export type OrgDashboardTeam = z.infer<typeof orgDashboardTeamSchema>;
+
+/** Inferred type for {@link orgDashboardGameSchema}. */
+export type OrgDashboardGame = z.infer<typeof orgDashboardGameSchema>;
+
+/** Inferred type for {@link orgDashboardSchema}. */
+export type OrgDashboard = z.infer<typeof orgDashboardSchema>;
 
 /** Inferred type for {@link teamOrgStatusSchema}. */
 export type TeamOrgStatus = z.infer<typeof teamOrgStatusSchema>;

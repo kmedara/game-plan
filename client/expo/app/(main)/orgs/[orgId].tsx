@@ -1,5 +1,6 @@
 /**
- * One organization: plan and billing, teams, admins, waiver templates, and announcements.
+ * One organization: plan and billing, the dashboard, teams with their staff,
+ * admins, waiver templates, the practice library, and announcements.
  */
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,12 +9,20 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { effectivePlanTier } from '@gameplan/rules';
-import { ORG_INCLUDED_TEAMS, type BillingInterval, type OrgDetail } from '@gameplan/types';
+import {
+  ORG_INCLUDED_TEAMS,
+  type BillingInterval,
+  type OrgDashboard as OrgDashboardData,
+  type OrgDashboardTeam,
+  type OrgDetail,
+} from '@gameplan/types';
 import { errorMessageKey, queryError } from '@/src/errors';
+import { OrgDashboard, staffLine } from '@/src/org-dashboard';
+import { OrgPracticeLibrary } from '@/src/org-practice-library';
 import { OrgWaiverTemplates } from '@/src/org-waiver-templates';
 import { canBuyPlansHere, planNameKey } from '@/src/plan';
 import { RefreshableScroll } from '@/src/pull-refresh';
-import { orgQuery, refreshOrg } from '@/src/queries/orgs';
+import { orgDashboardQuery, orgQuery, refreshOrg } from '@/src/queries/orgs';
 import { directoryQuery } from '@/src/queries/teams';
 import { useApp } from '@/src/state';
 import { BILLING_RETURN_LINK, openStripePage } from '@/src/stripe-page';
@@ -26,6 +35,7 @@ const ORG_ERRORS = {
   owner_cannot_leave: 'errors.orgs.ownerCannotLeave',
   team_in_another_organization: 'errors.orgs.otherOrg',
   already_in_organization: 'errors.orgs.alreadyIn',
+  too_many_teams: 'errors.orgs.tooManyTeams',
   plan_required: 'errors.orgs.planRequired',
   too_many_templates: 'errors.waivers.tooManyTemplates',
   template_not_found: 'errors.waivers.templateNotFound',
@@ -40,8 +50,10 @@ export default function OrgScreen() {
   const { api } = useApp();
   const queryClient = useQueryClient();
   const org = useQuery({ ...orgQuery(api, id), enabled: id.length > 0 });
-  const loadError = queryError(org.error);
   const data = org.data;
+  const paid = data !== undefined && effectivePlanTier(data.plan) === 'organization';
+  const dashboard = useQuery({ ...orgDashboardQuery(api, id), enabled: paid });
+  const loadError = queryError(org.error) ?? queryError(dashboard.error);
   const refresh = (): Promise<unknown> => refreshOrg(queryClient, id);
   const message = (err: unknown): string => t(errorMessageKey(err, 'errors.common.requestFailed', ORG_ERRORS));
 
@@ -52,9 +64,11 @@ export default function OrgScreen() {
         <>
           <Text className="mb-1 text-2xl font-bold text-ink">{data.name}</Text>
           <PlanSection org={data} message={message} />
-          <TeamsSection org={data} refresh={refresh} message={message} />
+          <OrgDashboard dashboard={dashboard.data} paid={paid} />
+          <TeamsSection org={data} dashboard={dashboard.data} refresh={refresh} message={message} />
           <AdminsSection org={data} refresh={refresh} message={message} />
           <OrgWaiverTemplates org={data} message={message} />
+          <OrgPracticeLibrary org={data} message={message} />
           <AnnounceSection org={data} message={message} />
         </>
       )}
@@ -117,11 +131,17 @@ const PlanSection = ({ org, message }: SectionProps) => {
   );
 };
 
-/** Teams, invitations, and finding a team to invite. */
-const TeamsSection = ({ org, refresh, message }: SectionProps & { refresh: () => Promise<unknown> }) => {
+/** Teams with their coaching staff, invitations, and finding a team to invite. */
+const TeamsSection = ({
+  org,
+  dashboard,
+  refresh,
+  message,
+}: SectionProps & { dashboard: OrgDashboardData | undefined; refresh: () => Promise<unknown> }) => {
   const { t } = useTranslation();
   const router = useRouter();
   const { api, brand } = useApp();
+  const staffByTeam = new Map(dashboard?.teams.map((team) => [team.teamId, team]));
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [error, setError] = useState<string | undefined>();
@@ -157,6 +177,7 @@ const TeamsSection = ({ org, refresh, message }: SectionProps & { refresh: () =>
             <Text className="text-muted">
               {team.pending ? t('orgs.invited') : t('orgs.memberCount', { count: team.memberCount })}
             </Text>
+            {team.pending ? null : <TeamStaff team={staffByTeam.get(team.teamId)} />}
           </Pressable>
           <Pressable accessibilityRole="button" onPress={() => run(remove.mutateAsync(team.teamId))}>
             <Text style={{ color: brand.secondary }}>{team.pending ? t('orgs.withdraw') : t('orgs.removeTeam')}</Text>
@@ -180,6 +201,14 @@ const TeamsSection = ({ org, refresh, message }: SectionProps & { refresh: () =>
       <Text className="text-sm text-muted">{t('orgs.inviteNote')}</Text>
     </View>
   );
+};
+
+/** Who coaches a joined team, from the dashboard. Nothing until it loads. */
+const TeamStaff = ({ team }: { team: OrgDashboardTeam | undefined }) => {
+  const { t } = useTranslation();
+  if (team === undefined) return null;
+  const names = staffLine(team);
+  return <Text className="text-sm text-muted">{names === undefined ? t('orgs.noStaff') : t('orgs.staff', { names })}</Text>;
 };
 
 /** Admins; the owner adds and removes them. */

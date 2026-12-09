@@ -10,7 +10,7 @@ import {
   requireUser,
   toUserProfile,
 } from '../../../lib/auth/index.js';
-import { accountKindFromBirthday } from '@gameplan/rules';
+import { accountKindFromBirthday, isUnderSelfSignupAge } from '@gameplan/rules';
 import { badRequest, json } from '../../../lib/http.js';
 import { route, withBodyValidation } from '../../../lib/pipeline.js';
 import { withIdentityErrors } from './session.js';
@@ -52,6 +52,7 @@ export const handleCompleteProfile = route(
     } catch {
       return badRequest('invalid_birthday');
     }
+    if (isUnderSelfSignupAge(birthday)) return badRequest('under_minimum_age');
 
     const tokenEmail = auth.email?.trim();
     const storedEmail = existing?.email?.trim();

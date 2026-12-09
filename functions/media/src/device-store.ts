@@ -1,8 +1,11 @@
 /**
  * Push device token rows under the user partition.
+ *
+ * Every change also rebuilds the user's device summary, which fan-out reads in batches.
  */
 
 import type { DevicePlatform } from '@gameplan/types';
+import { rebuildDeviceSummary } from '../../lib/device-summary.js';
 import {
   DEVICE_SK_PREFIX,
   TABLE_PK,
@@ -47,6 +50,7 @@ export const putDevice = async (input: {
     updatedAt: new Date().toISOString(),
   };
   await putItem(item);
+  await rebuildDeviceSummary(input.userId);
   return item;
 };
 
@@ -58,6 +62,7 @@ export const putDevice = async (input: {
  */
 export const deleteDevice = async (userId: string, deviceId: string): Promise<void> => {
   await deleteItem(userPk(userId), deviceSk(deviceId));
+  await rebuildDeviceSummary(userId);
 };
 
 /**

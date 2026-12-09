@@ -99,6 +99,7 @@ Staff powers come from the team's permission matrix. A team admin can give any p
 | Invite teams; the team's billing manager accepts | ✅ | — | — | 🛠️ | Free |
 | Organization admins act as admins on every member team | — | — | — | ✅ | Free |
 | Announcements posted to every team's chat | — | ✅ | ✅ | 🛠️ | Organization |
+| Dashboard: coaching staff per team, missing waivers across teams, and the next two weeks of games | — | — | — | ✅ | Organization |
 | One subscription for every team (5 included, $5/month per extra) | — | — | — | 🛠️ | Organization |
 
 ### Platform
@@ -130,7 +131,6 @@ The plans screen ([en.json](client/expo/src/en.json)) lists these, and limits fo
 | Practice plans (5 on Free, unlimited on paid) | All | Coaches |
 | AI coach assistant (200 or 1,000 requests a month) | Premium, Organization | Coaches |
 | Shared practice library | Organization | Clubs and leagues |
-| Organization dashboard | Organization | Clubs and leagues |
 | Parent add-on (no ads, full-quality downloads) through in-app purchase | Per person | Parents |
 | Compressed album downloads on Free, originals on paid plans or the add-on | Free | Everyone |
 | Ads for adults on free teams | Free | — |
