@@ -3,6 +3,7 @@
  * coach with `manage_practice_plans` picks, changes, or removes it.
  */
 
+import Pencil from 'lucide-react-native/icons/pencil';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -18,7 +19,9 @@ import {
 } from '@/src/queries/practice-plans';
 import { useApp } from '@/src/state';
 import { useTeamAccess } from '@/src/team-access';
+import { TrashIcon } from '@/src/team-media';
 import { Button, ErrorText } from '@/src/ui';
+import { ICON } from './rsvp';
 
 export const PracticePlanSection = ({ item, teamId }: { item: ScheduleOccurrence; teamId: string }) => {
   const { t } = useTranslation();
@@ -51,7 +54,30 @@ export const PracticePlanSection = ({ item, teamId }: { item: ScheduleOccurrence
       <ErrorText message={error} />
       {plan !== undefined ? (
         <View className="mb-2 rounded-xl bg-inset p-3">
-          <Text className="mb-1 font-semibold text-ink">{plan.title}</Text>
+          <View className="mb-1 flex-row items-start">
+            <Text className="flex-1 font-semibold text-ink">{plan.title}</Text>
+            {canLink && !choosing ? (
+              <View className="-mr-1.5 -mt-1.5 flex-row items-center">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('practicePlans.change')}
+                  className="p-1.5"
+                  onPress={() => setChoosing(true)}
+                >
+                  <Pencil {...ICON} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('practicePlans.unlink')}
+                  className="p-1.5"
+                  disabled={put.isPending}
+                  onPress={() => choose(null)}
+                >
+                  <TrashIcon />
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
           <PracticePlanBody teamId={teamId} plan={plan} />
         </View>
       ) : (
@@ -76,21 +102,8 @@ export const PracticePlanSection = ({ item, teamId }: { item: ScheduleOccurrence
           <Button label={t('common.cancel')} tone="secondary" onPress={() => setChoosing(false)} />
         </View>
       ) : null}
-      {canLink && !choosing ? (
-        <View className="flex-row">
-          <View className="mr-2 flex-1">
-            <Button
-              label={plan === undefined ? t('practicePlans.choose') : t('practicePlans.change')}
-              tone="secondary"
-              onPress={() => setChoosing(true)}
-            />
-          </View>
-          {plan !== undefined ? (
-            <View className="flex-1">
-              <Button label={t('practicePlans.unlink')} tone="secondary" onPress={() => choose(null)} />
-            </View>
-          ) : null}
-        </View>
+      {canLink && !choosing && plan === undefined ? (
+        <Button label={t('practicePlans.choose')} tone="secondary" onPress={() => setChoosing(true)} />
       ) : null}
     </View>
   );
