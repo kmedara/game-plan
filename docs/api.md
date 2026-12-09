@@ -9,7 +9,7 @@ GamePlan’s product API is **Lambda function URLs** behind CloudFront at `/api/
 | Data | Single DynamoDB table, on-demand | Queries must start at a partition key |
 | Side effects | SNS fan-out after write | Response returns before live delivery ([`realtime.md`](realtime.md)) |
 
-**Public URL:** `https://<environment>.<domain>/api/<area>/<path>` ([`dns-and-hosting.md`](dns-and-hosting.md)).
+**Public URL:** `https://<host>/api/<area>/<path>`, where `<host>` is the bare domain in production and `<environment>.<domain>` elsewhere ([`dns-and-hosting.md`](dns-and-hosting.md)).
 
 **Interactive docs (local only):** Swagger UI at `http://localhost:3000/docs` — see [`api-docs.md`](api-docs.md).
 

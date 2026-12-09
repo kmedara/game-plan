@@ -20,8 +20,8 @@ The custom-scheme links `gameplan://auth`, `gameplan://billing`, and `gameplan:/
 
    | Variable | Value | Visibility |
    | --- | --- | --- |
-   | `EXPO_PUBLIC_API_BASE_URL` | `https://<environment>.<domain>/api` | Plain text |
-   | `EXPO_PUBLIC_WS_BASE_URL` | `wss://<environment>.<domain>/api/socket` | Plain text |
+   | `EXPO_PUBLIC_API_BASE_URL` | `https://<domain>/api` in production, `https://<environment>.<domain>/api` elsewhere | Plain text |
+   | `EXPO_PUBLIC_WS_BASE_URL` | `wss://<domain>/api/socket` in production, `wss://<environment>.<domain>/api/socket` elsewhere | Plain text |
    | `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` | Browser Maps key (used by the web map only), from `<prefix>/google-maps-browser-api-key` | Plain text |
    | `GOOGLE_MAPS_ANDROID_API_KEY` | Maps SDK for Android key, restricted to the package and signing certificate, from `<prefix>/google-maps-android-api-key` | Sensitive |
    | `EXPO_PUBLIC_IOS_WEB_UPGRADE` | `<prefix>/ios-web-upgrade`; unset means `false`, which the first submission needs (see [Payments](#payments-and-review)) | Plain text |

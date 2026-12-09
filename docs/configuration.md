@@ -50,7 +50,8 @@ These suffixes are loaded into the deploy job when listed in `PARAMETER_ENV` ([`
 | Suffix | Job env var | Used for |
 | --- | --- | --- |
 | `hosted-zone-id` | `HOSTED_ZONE_ID` | Route 53, CDK DNS stack |
-| `hosted-zone-name` | `HOSTED_ZONE_NAME` | Hostname `<env>.<zone>`, Terraform, mail domain |
+| `hosted-zone-name` | `HOSTED_ZONE_NAME` | Hostname (bare zone in production, `<env>.<zone>` elsewhere), Terraform, mail domain |
+| `hosted-zone-role-arn` | `HOSTED_ZONE_ROLE_ARN` | Optional. Role the DNS functions assume when the zone is in another account (production) |
 | `google-client-id` / `google-client-secret` | `GOOGLE_*` | Cognito Google IdP (all fields required to enable) |
 | `facebook-app-id` / `facebook-app-secret` | `FACEBOOK_*` | Cognito Facebook IdP |
 | `apple-client-id` / `apple-team-id` / `apple-key-id` / `apple-private-key` | `APPLE_*` | Cognito Apple IdP |

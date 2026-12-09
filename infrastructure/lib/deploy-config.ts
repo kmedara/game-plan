@@ -22,9 +22,12 @@ export type PublicUrls = {
   callbackUrl: string;
   /** Browser URL after Cognito logout. */
   logoutUrl: string;
-  /** Website hostname, `<environment>.<domain>`. */
+  /** Website hostname: the bare domain in production, `<environment>.<domain>` elsewhere. */
   siteHostname: string;
 };
+
+/** Deploy environment whose website is the bare domain. */
+export const PRODUCTION_ENV = 'production';
 
 /** Path on the website host that CloudFront forwards to the HTTP API. */
 export const SITE_API_PREFIX = '/api';
@@ -44,7 +47,9 @@ const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 /**
  * Builds the website and API URLs for one environment under a registered domain.
  *
- * Staging becomes `staging.example.com`. The HTTP API is `/api` on that host.
+ * Production serves the bare domain, `example.com`. Every other environment
+ * gets its own label, so staging becomes `staging.example.com`. The HTTP API
+ * is `/api` on that host.
  *
  * @param environment - GitHub environment name, such as `staging`.
  * @param domain - Hosted zone name, such as `example.com`.
@@ -57,7 +62,7 @@ export const publicUrlsFor = (environment: string, domain: string): PublicUrls =
   if (!DNS_LABEL.test(envLabel) || labels.length < 2 || labels.some((label) => !DNS_LABEL.test(label))) {
     throw new Error('DEPLOY_ENV and HOSTED_ZONE_NAME must be DNS names');
   }
-  const siteHostname = `${envLabel}.${apex}`;
+  const siteHostname = envLabel === PRODUCTION_ENV ? apex : `${envLabel}.${apex}`;
   const clientOrigin = `https://${siteHostname}`;
   return {
     clientOrigin,
@@ -123,11 +128,11 @@ export const urlListFromUnknown = (value: unknown): string[] | undefined => {
  *
  * @param environment - `DEPLOY_ENV`, such as `production`.
  * @param zoneName - Hosted zone name, such as `example.com.`.
- * @param siteHostname - Website hostname, `<environment>.<domain>`.
+ * @param siteHostname - Website hostname for a non-production environment, `<environment>.<domain>`.
  * @returns The sending domain.
  */
 export const mailDomainFor = (environment: string, zoneName: string, siteHostname: string): string =>
-  environment.trim().toLowerCase() === 'production' ? zoneName.trim().toLowerCase().replace(/\.$/u, '') : siteHostname;
+  environment.trim().toLowerCase() === PRODUCTION_ENV ? zoneName.trim().toLowerCase().replace(/\.$/u, '') : siteHostname;
 
 /** One record set for the mail provider, in the shape the DNS custom resource takes. */
 export type MailRecord = { name: string; type: 'MX' | 'TXT' | 'CNAME'; values: string[] };

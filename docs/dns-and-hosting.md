@@ -4,7 +4,7 @@ How each environment gets a hostname, TLS certificate, and a single CloudFront d
 
 | | Choice | Main cost |
 | --- | --- | --- |
-| Hostname | One site per environment: `<env>.<domain>` | Cache behaviors must split SPA vs `/api` |
+| Hostname | One site per environment: the bare domain in production, `<env>.<domain>` elsewhere | Cache behaviors must split SPA vs `/api` |
 | API path | Same origin, `/api/<area>` | No separate `api.` host or CORS preflight |
 | TLS | ACM in `us-east-1`, custom-resource DNS | More code than built-in CDK; failed deploy can wait ~15 min |
 | Static site | Private S3 + CloudFront OAC | Site bucket is `DESTROY` with stack; platform media is retained |
@@ -13,17 +13,19 @@ How each environment gets a hostname, TLS certificate, and a single CloudFront d
 
 Given Parameter Store `<prefix>/hosted-zone-name` (for example `example.com`) and deploy environment `staging` or `production`:
 
+`<host>` is the bare `<domain>` in production and `<environment>.<domain>` in every other environment.
+
 | URL | Pattern |
 | --- | --- |
-| Website + API origin | `https://<environment>.<domain>` |
-| HTTP API | `https://<environment>.<domain>/api/<area>/…` |
-| WebSocket | `wss://<environment>.<domain>/api/socket?ticket=…` |
-| OAuth callback | `https://<environment>.<domain>/api/identity/oauth/callback` |
-| Logout redirect | `https://<environment>.<domain>/login` |
+| Website + API origin | `https://<host>` |
+| HTTP API | `https://<host>/api/<area>/…` |
+| WebSocket | `wss://<host>/api/socket?ticket=…` |
+| OAuth callback | `https://<host>/api/identity/oauth/callback` |
+| Logout redirect | `https://<host>/login` |
 
 Logic: [`publicUrlsFor`](../infrastructure/lib/deploy-config.ts). Native apps call the same `/api` host as the website (not a separate API subdomain).
 
-Production example: `https://production.example.com` if `DEPLOY_ENV=production` and zone `example.com`. Staging: `https://staging.example.com`.
+Production example: `https://example.com` if `DEPLOY_ENV=production` and zone `example.com`. Staging: `https://staging.example.com`.
 
 **Why one host (not `api.`):** Same-origin JSON avoids CORS preflights on mobile networks. The refresh cookie is `SameSite=Lax` on path `/api/identity`. One certificate, one distribution, one WAF.
 
@@ -51,12 +53,22 @@ Under the deploy prefix (default `/gameplan`), as **String** parameters:
 | --- | --- | --- |
 | `hosted-zone-id` | `HOSTED_ZONE_ID` | Route 53 zone for records |
 | `hosted-zone-name` | `HOSTED_ZONE_NAME` | Apex domain; with `DEPLOY_ENV` derives the site hostname |
+| `hosted-zone-role-arn` | `HOSTED_ZONE_ROLE_ARN` | Optional. Role the DNS functions assume when the zone is in another account |
 
 The deploy workflow loads these before `cdk deploy` ([`ssm-parameters.ts`](../infrastructure/lib/ssm-parameters.ts)). Without a hosted zone id, synth can still run for local templates, but **no** `GamePlanDns` stack, **no** alias to CloudFront, and **no** SES invite/Cognito mail DNS from the site stack.
 
 ### Cross-account hosted zone
 
-The zone may live in another account. `DnsConfig` supports an optional `roleArn` on the DNS custom resource (`infrastructure/lib/dns.ts`, `dns-handler.ts`): the handler assumes that role for `route53:ChangeResourceRecordSets`. Certificates stay in the workload account. Wire `roleArn` when you extend `infrastructure/bin/app.ts` for your org (not set in the default CI path).
+The zone may live in another account. When `hosted-zone-role-arn` is set, `infrastructure/bin/app.ts` passes it as `roleArn` to the DNS custom resources (`infrastructure/lib/dns.ts`, `dns-handler.ts`), and the handler assumes that role for `route53:ChangeResourceRecordSets`. Certificates stay in the workload account.
+
+How the organization project fills these parameters in each workload account:
+
+| Account | `hosted-zone-id` | `hosted-zone-role-arn` | Website |
+| --- | --- | --- | --- |
+| Development (staging) | `staging.<domain>` zone, delegated into that account | unset | `staging.<domain>` |
+| Production | the registered domain's zone in the management account | `gameplan-production-dns` in the management account | `<domain>` |
+
+The production role can change any record in the domain's zone except `staging.<domain>` and the names under it. The apex cannot be delegated to another zone, so production writes into the registered zone instead of owning one.
 
 ## Certificates
 
@@ -96,11 +108,11 @@ One distribution (`GamePlanSite` → `Website` in `infrastructure/lib/website.ts
 | Record | Stack | When |
 | --- | --- | --- |
 | ACM validation CNAMEs | `GamePlanDns` | Certificate issue |
-| Alias `A`/`AAAA` for `<environment>.<domain>` → CloudFront | `GamePlanSite` | After distribution exists |
+| Alias `A`/`AAAA` for the website host → CloudFront | `GamePlanSite` | After distribution exists |
 | SES DKIM CNAMEs for mail domain | `GamePlanSite` | Invite (and Cognito) sending domain |
 | MX / TXT / DMARC / provider DKIM on **bare domain** | `GamePlanSite` | Production only, from `mail-*` parameters |
 
-**Mail domain** for sending: bare domain in production, website hostname elsewhere ([`mailDomainFor`](../infrastructure/lib/deploy-config.ts)). Inbound `support@` and provider DNS: [`email.md`](email.md).
+**Mail domain** for sending: bare domain in production (which is also the website host), website hostname elsewhere ([`mailDomainFor`](../infrastructure/lib/deploy-config.ts)). Inbound `support@` and provider DNS: [`email.md`](email.md).
 
 ## Site deploy (CI)
 

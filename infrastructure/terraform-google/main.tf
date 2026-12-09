@@ -19,9 +19,10 @@ data "aws_ssm_parameter" "hosted_zone_name" {
 locals {
   ssm_prefix = trimsuffix(var.ssm_prefix, "/")
 
-  # Same `<environment>.<zone>` host as `publicUrlsFor` in `lib/deploy-config.ts`.
+  # Same host as `publicUrlsFor` in `lib/deploy-config.ts`: the bare zone in
+  # production, `<environment>.<zone>` elsewhere.
   zone_name     = lower(trimsuffix(data.aws_ssm_parameter.hosted_zone_name.insecure_value, "."))
-  site_hostname = "${var.deploy_env}.${local.zone_name}"
+  site_hostname = var.deploy_env == "production" ? local.zone_name : "${var.deploy_env}.${local.zone_name}"
 
   android_package = jsondecode(file("${path.module}/../../client/expo/app.json")).expo.android.package
 
