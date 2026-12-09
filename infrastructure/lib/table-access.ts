@@ -58,7 +58,7 @@ export const WAIVER_REMINDERS_KEY = 'WAIVER_REMINDERS';
 export type PartitionGrant = {
   /** Partition-key patterns for `GetItem` and `Query`. */
   read?: readonly string[];
-  /** Partition-key patterns for `PutItem` and `DeleteItem`. */
+  /** Partition-key patterns for `PutItem`, `UpdateItem`, and `DeleteItem`. */
   write?: readonly string[];
   /** Partition-key patterns for `DeleteItem` only. */
   remove?: readonly string[];
@@ -118,7 +118,9 @@ export const grantPartitions = (
   const readActions = ['dynamodb:GetItem', 'dynamodb:Query'];
   if (grant.batchRead === true) readActions.push('dynamodb:BatchGetItem');
   allowPrefixes(fn, table, readActions, grant.read ?? []);
-  const writeActions = ['dynamodb:PutItem', 'dynamodb:DeleteItem'];
+  // `UpdateItem` backs in-place field edits and counters. A transaction's
+  // `Update` entries need it too, alongside `TransactWriteItems`.
+  const writeActions = ['dynamodb:PutItem', 'dynamodb:UpdateItem', 'dynamodb:DeleteItem'];
   if (grant.transact === true) writeActions.push('dynamodb:TransactWriteItems');
   allowPrefixes(fn, table, writeActions, grant.write ?? []);
   allowPrefixes(fn, table, ['dynamodb:DeleteItem'], grant.remove ?? []);
