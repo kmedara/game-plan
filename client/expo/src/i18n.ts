@@ -35,7 +35,7 @@ void i18n.use(initReactI18next).init({
   resources: { en: { translation: en }, es: { translation: es } },
   lng: language,
   fallbackLng: 'en',
-  initImmediate: false,
+  initAsync: false,
   interpolation: { escapeValue: false },
   react: { useSuspense: false },
 });
