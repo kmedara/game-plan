@@ -92,3 +92,19 @@ GamePlan sends team invites from its own address and number ([how](docs/ARCHITEC
 
 1. **Email.** Deploy with the hosted zone set; the site stack verifies the mail domain in SES (the bare domain in production, `<environment>.<domain>` elsewhere) and writes its DKIM records. Then request SES production access (SES console → Account dashboard), or mail only reaches addresses verified in SES. The same identity can carry Cognito's account email, and the production deploy can write your mail provider's records for `support@`: see [docs/email.md](docs/email.md).
 2. **Texts.** In AWS End User Messaging SMS, request a US toll-free number with the SMS capability and submit its toll-free registration (use case: team invitations; sample message as in `functions/teams/src/invite-message.ts`). Approval takes about 1–4 weeks. Raise the account's SMS spending limit above the $1 default. Put the number's ARN in `<prefix>/sms-origination-identity` and deploy.
+
+## Consoles
+
+Where each outside service is managed. Staging and production are separate AWS accounts, Stripe modes (test and live), and EAS environments (`preview` and `production`).
+
+| Service | Console | Used for |
+| ------- | ------- | -------- |
+| AWS | [Console](https://console.aws.amazon.com/) | CDK stacks ([CloudFormation](https://console.aws.amazon.com/cloudformation/home)), Lambda, DynamoDB, [Cognito](https://console.aws.amazon.com/cognito/v2/home), [SES](https://console.aws.amazon.com/ses/home), [End User Messaging SMS](https://console.aws.amazon.com/sms-voice/home), [Parameter Store](https://console.aws.amazon.com/systems-manager/parameters), CloudFront, Route 53 |
+| Expo (EAS) | [expo.dev › kmedaras-team › gameplan](https://expo.dev/accounts/kmedaras-team/projects/gameplan) | Builds, submissions, EAS environment variables, credentials, [access tokens](https://expo.dev/settings/access-tokens) |
+| Apple | [App Store Connect](https://appstoreconnect.apple.com/apps) | iOS listing, TestFlight, review, App Store Connect API keys |
+| Apple | [Developer account](https://developer.apple.com/account/resources/identifiers/list) | Bundle id `com.gameplan.app`, certificates, push (APNs) keys, Sign in with Apple |
+| Google Play | [Play Console](https://play.google.com/console/) | Android listing, tracks, App integrity (signing key fingerprints) |
+| Google Cloud | [Credentials](https://console.cloud.google.com/apis/credentials) | Maps Platform keys ([terraform-google](infrastructure/terraform-google/README.md)), Play service account for EAS submit |
+| Firebase | [Console](https://console.firebase.google.com/) | FCM V1 service account key for Android push |
+| Stripe | [Dashboard](https://dashboard.stripe.com/) | Billing plans, Connect payments, webhooks ([test mode](https://dashboard.stripe.com/test/dashboard) for staging) |
+| GitHub | [Actions](https://github.com/kmedara/game-plan/actions) | CI, deploys, and the `staging` / `production` [environments](https://github.com/kmedara/game-plan/settings/environments) |
