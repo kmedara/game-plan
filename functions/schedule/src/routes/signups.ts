@@ -5,7 +5,12 @@
 
 import { canWithRoles } from '@gameplan/rules';
 import { claimSignupBodySchema, putSignupsBodySchema, signupsQuerySchema } from '@gameplan/schemas';
-import { requireMembership, requirePermission, requireUser } from '../../../lib/guards.js';
+import {
+  requireMembership,
+  requireMembershipOrGuardian,
+  requirePermission,
+  requireUser,
+} from '../../../lib/guards.js';
 import { json } from '../../../lib/http.js';
 import { loadRolePermissionMatrix } from '../../../lib/permissions.js';
 import { route, withBodyValidation, withQueryValidation } from '../../../lib/pipeline.js';
@@ -19,7 +24,7 @@ export const handleGetSignups = route(
   withScheduleErrors(),
   requireUser(),
   withQueryValidation(signupsQuerySchema),
-  requireMembership(),
+  requireMembershipOrGuardian(),
   async ({ teamId, query }) => json(200, await getSignups({ teamId, ...query })),
 );
 
@@ -35,15 +40,21 @@ export const handlePutSignups = route(
   async ({ teamId, body }) => json(200, await putSignups(teamId, body)),
 );
 
-/** `PUT /schedule/teams/:teamId/signups/claim` — take a place, or give it up. */
+/**
+ * `PUT /schedule/teams/:teamId/signups/claim` — take a place, or give it up. A
+ * guardian of a child on the team may act for the child without joining.
+ */
 export const handleClaimSignup = route(
   'PUT',
   '/schedule/teams/:teamId/signups/claim',
   withScheduleErrors(),
   requireUser(),
   withBodyValidation(claimSignupBodySchema),
-  requireMembership(),
-  async ({ teamId, user, member, body }) => {
+  requireMembershipOrGuardian(),
+  async ({ teamId, user, member, guardianOnly, body }) => {
+    if (guardianOnly && (body.forUserId === undefined || body.forUserId === user.userId)) {
+      throw new Error('not_a_member');
+    }
     const callerIsStaff =
       body.forUserId !== undefined &&
       body.forUserId !== user.userId &&

@@ -32,6 +32,7 @@ import type {
   PutSignupsBody,
   SignupsResponse,
   FamilyResponse,
+  FamilyTeamList,
   GuardianLink,
   MedicalInfo,
   MedicalInfoBody,
@@ -460,6 +461,11 @@ export class ApiClient {
     }
     await this.session.logout();
     this.emit();
+  }
+
+  async listFamilyTeams(): Promise<FamilyTeamList['teams']> {
+    const data = await this.request<FamilyTeamList>('GET', '/teams/family');
+    return data.teams;
   }
 
   async listTeams(): Promise<TeamList['teams']> {

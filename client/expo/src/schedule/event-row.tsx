@@ -24,6 +24,7 @@ export const EventRow = ({
   teamName,
   userId,
   kids = [],
+  guardianOnly = false,
   canManage,
   canDelete,
   onView,
@@ -38,6 +39,8 @@ export const EventRow = ({
   userId: string | undefined;
   /** Linked children on this team, answered for under the caller's own RSVP. */
   kids?: readonly Kid[];
+  /** The caller is not on this team: show only the children's RSVPs. */
+  guardianOnly?: boolean;
   canManage: boolean;
   canDelete: boolean;
   onView: () => void;
@@ -72,7 +75,7 @@ export const EventRow = ({
         ) : null}
       </Pressable>
       <View>
-        <RsvpChoices mine={mine} onRsvp={(status) => onRsvp(status)} />
+        {guardianOnly ? null : <RsvpChoices mine={mine} onRsvp={(status) => onRsvp(status)} />}
         <KidRsvps item={item} kids={kids} onRsvp={onRsvp} />
       </View>
       {canManage ? (

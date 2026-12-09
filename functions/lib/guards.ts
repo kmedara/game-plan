@@ -5,8 +5,8 @@
 import type { AuthUser, TeamPermission, TeamRole } from '@gameplan/types';
 import { highestRole, rolesFromMembership } from '@gameplan/rules';
 import { authenticateRequest } from './auth/cognito.js';
-import { getItem } from './dynamo/access.js';
-import { teamMemberSk, teamMetaSk, teamPk } from './dynamo/keys.js';
+import { getItem, queryBySkPrefix } from './dynamo/access.js';
+import { CHILD_SK_PREFIX, teamMemberSk, teamMetaSk, teamPk, userPk } from './dynamo/keys.js';
 import { canWithRoles } from '@gameplan/rules';
 import { administersTeamOrg } from './orgs.js';
 import { loadRolePermissionMatrix } from './permissions.js';
@@ -91,6 +91,38 @@ export const requireTeam = (): Step<{ teamId: string }, { team: GuardTeam }> =>
  *
  * @returns A step that throws `not_a_member` when the caller is not on the team.
  */
+/**
+ * Like {@link requireMembership}, but also lets in a linked guardian of a
+ * child on the team who is not on it themselves. Such a caller gets no roles,
+ * so every permission check refuses them, and `guardianOnly` tells the route
+ * to limit them to acting for the child.
+ *
+ * @returns A pipeline step adding `member` and `guardianOnly`.
+ */
+export const requireMembershipOrGuardian = (): Step<
+  { teamId: string; user: AuthUser },
+  { member: GuardMember; guardianOnly: boolean }
+> =>
+  asStep<{ teamId: string; user: AuthUser }, { member: GuardMember; guardianOnly: boolean }>(async (ctx, next) => {
+    const { teamId, user } = ctx;
+    const row = await getItem<{ userId?: unknown; role?: unknown; roles?: unknown }>(teamPk(teamId), teamMemberSk(user.userId));
+    const roles = row === undefined ? [] : rolesFromMembership(row);
+    if (roles.length > 0) {
+      return next({ ...ctx, member: { userId: user.userId, role: highestRole(roles), roles }, guardianOnly: false });
+    }
+    if (await administersTeamOrg(teamId, user.userId)) {
+      return next({ ...ctx, member: { userId: user.userId, role: 'team_admin', roles: ['team_admin'] }, guardianOnly: false });
+    }
+    const children = await queryBySkPrefix<{ minorId?: unknown }>(userPk(user.userId), CHILD_SK_PREFIX);
+    for (const child of children) {
+      if (typeof child.minorId !== 'string') continue;
+      if ((await getItem(teamPk(teamId), teamMemberSk(child.minorId))) !== undefined) {
+        return next({ ...ctx, member: { userId: user.userId, role: 'parent', roles: [] }, guardianOnly: true });
+      }
+    }
+    throw new Error('not_a_member');
+  });
+
 export const requireMembership = (): Step<
   { teamId: string; user: AuthUser },
   { member: GuardMember }

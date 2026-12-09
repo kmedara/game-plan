@@ -603,6 +603,44 @@ export type FamilyResponse = {
   }[];
 }
 
+export type FamilyTeamList = {
+  teams: {
+    teamId: string;
+    name: string;
+    timeZone: string;
+    theme?: {
+      primary?: string;
+      secondary?: string;
+      accent?: string;
+      logoKey?: string;
+      chatBackgroundKey?: string;
+      chatBackgroundOverlay?: 'dark' | 'light' | 'none';
+    };
+    /**
+     * @minItems 1
+     */
+    childIds: [string, ...string[]];
+  }[];
+}
+
+export type FamilyTeam = {
+  teamId: string;
+  name: string;
+  timeZone: string;
+  theme?: {
+    primary?: string;
+    secondary?: string;
+    accent?: string;
+    logoKey?: string;
+    chatBackgroundKey?: string;
+    chatBackgroundOverlay?: 'dark' | 'light' | 'none';
+  };
+  /**
+   * @minItems 1
+   */
+  childIds: [string, ...string[]];
+}
+
 export type FanoutJob =
   | {
       type: 'schedule_changed';

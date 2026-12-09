@@ -176,10 +176,12 @@ Each date is its own `VEVENT` with a UTC start and a stable UID (`<team>-<event>
 
 A minor (13 to 17) invites an adult by the email on their account (`POST /identity/guardians`). The invite sits on both partitions as `GUARDIAN_INVITE#<id>` until the adult accepts it, or either side withdraws or declines it (`DELETE /identity/guardians/invites/:inviteId`). Accepting writes `GUARDIAN#<adult>` on the minor and `CHILD#<minor>` on the adult. `GET /identity/guardians` returns the caller's guardians, children with the teams each is on, and both kinds of pending invite; the profile's Family section is built on it.
 
-A linked guardian who is on the team answers an RSVP for a child (`forUserId` on `PUT /schedule/teams/:teamId/rsvps`). The row keeps `setBy`, so the attendance list shows who answered, and the child can still change it. The same guardian check covers volunteer sign-ups, dues, and waivers.
+A linked guardian answers an RSVP for a child (`forUserId` on `PUT /schedule/teams/:teamId/rsvps`). The row keeps `setBy`, so the attendance list shows who answered, and the child can still change it. The same guardian check covers volunteer sign-ups, dues, and waivers.
+
+A guardian need not join the child's team. `GET /teams/family` lists the children's teams the caller is not on, and the app merges them into the schedule. `requireMembershipOrGuardian` (`functions/lib/guards.ts`) lets such a caller read that team's schedule and sign-ups and act for the child, with no roles, so every permission check refuses them and they cannot answer for themselves. Their event sheet leaves out the roster, attendance names, carpools, lineup, and practice plan.
 
 - **Why:** the minor starts the link, so an adult cannot attach themselves to a child they found on a roster. One read per partition lists everything the Family section shows.
-- **Cost:** nothing tells the adult an invite is waiting except the Family section. A guardian who is not on the child's team cannot see that team's schedule in the app yet, only in the calendar feed. Children under 13 cannot have accounts.
+- **Cost:** nothing tells the adult an invite is waiting except the Family section. A guardian who has not joined the team sees no roster, so they see how many answered only through their own children. Children under 13 cannot have accounts.
 
 ### Emergency and medical info
 

@@ -25,6 +25,7 @@ import {
   sendInviteBodySchema,
   sentInviteSchema,
   teamListSchema,
+  familyTeamListSchema,
   teamSummarySchema,
   updatePositionsBodySchema,
   updateRolePermissionsBodySchema,
@@ -371,6 +372,13 @@ const AREAS: Record<string, AreaSpec> = {
       '/teams': {
         get: { summary: "List the caller's teams", response: teamListSchema },
         post: { summary: 'Create a team', body: createTeamBodySchema, response: teamSummarySchema },
+      },
+      '/teams/family': {
+        get: {
+          summary: "Teams the caller's linked children are on and the caller is not, for the merged schedule",
+          response: familyTeamListSchema,
+          secured: true,
+        },
       },
       '/teams/directory': {
         get: {

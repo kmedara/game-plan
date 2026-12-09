@@ -9,11 +9,16 @@ import { queryKeys } from './keys';
 export const familyQuery = (api: Pick<ApiClient, 'getFamily'>) =>
   queryOptions({ queryKey: queryKeys.family, queryFn: () => api.getFamily() });
 
+/** Children's teams the caller is not on, merged into the schedule. */
+export const familyTeamsQuery = (api: Pick<ApiClient, 'listFamilyTeams'>) =>
+  queryOptions({ queryKey: queryKeys.familyTeams, queryFn: () => api.listFamilyTeams() });
+
 /** A link change also changes whose emergency info the caller keeps. */
 const refreshFamily = async (queryClient: QueryClient): Promise<void> => {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: queryKeys.family }),
     queryClient.invalidateQueries({ queryKey: queryKeys.medical }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.familyTeams }),
   ]);
 };
 

@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { deviceTimeZone, eventTypesOnDay, mergeSchedules, type TeamOccurrence } from '@/src/athlete-schedule';
 import { type EventResponse, type RsvpStatus, type ScheduleList, type UpdateEventBody } from '@gameplan/types';
 import { IncomingFixtures } from '@/src/fixture-panel';
-import { kidsOnTeam, useFamily } from '@/src/kids-on-team';
+import { kidsOnTeam, scheduleTeams, useFamily, useFamilyTeams } from '@/src/kids-on-team';
 import { queryError } from '@/src/errors';
 import { appLocale } from '@/src/i18n';
 import type { MapsProvider } from '@/src/maps';
@@ -63,6 +63,8 @@ export default function ScheduleScreen() {
   const { t } = useTranslation();
   const { api, brand, teams } = useApp();
   const queryClient = useQueryClient();
+  const family = useFamily();
+  const allTeams = scheduleTeams(teams, useFamilyTeams());
   const zone = deviceTimeZone(useCalendars()[0]?.timeZone);
   const [month, setMonth] = useState<CalendarMonth>(() => {
     const key = dayKeyInZone(new Date(), zone);
@@ -72,7 +74,7 @@ export default function ScheduleScreen() {
   const [selected, setSelected] = useState(() => dayKeyInZone(new Date(), zone));
   const range = monthRange(month, zone);
   const scheduleQueries = useQueries({
-    queries: teams.map((team) => ({
+    queries: allTeams.map((team) => ({
       ...scheduleQuery(api, team.teamId, range.from, range.to),
       placeholderData: (
         previous: ScheduleList | undefined,
@@ -86,7 +88,7 @@ export default function ScheduleScreen() {
   const fixtures = fixtureQueries.flatMap((query) => query.data?.fixtures ?? []);
   const events = mergeSchedules(
     scheduleQueries.flatMap((query, index) => {
-      const team = teams[index];
+      const team = allTeams[index];
       if (team === undefined || query.data === undefined) return [];
       return [{ teamId: team.teamId, occurrences: query.data.occurrences }];
     }),
@@ -98,7 +100,6 @@ export default function ScheduleScreen() {
   const saveOccurrence = useMutation(saveOccurrenceMutation(api, queryClient));
   const cancelOccurrence = useMutation(cancelOccurrenceMutation(api, queryClient));
   const putRsvp = useMutation(rsvpMutation(api, queryClient));
-  const family = useFamily();
   const answer = async (item: TeamOccurrence, status: RsvpStatus, forUserId?: string): Promise<void> => {
     const me = api.user?.userId;
     if (me === undefined) return;
@@ -138,9 +139,10 @@ export default function ScheduleScreen() {
   const loadError = scheduleQueries.some((query) => queryError(query.error) !== undefined)
     ? t('errors.common.loadFailed')
     : undefined;
-  const singleTeam = teams.length === 1;
+  const singleTeam = allTeams.length === 1;
+  const teamOf = (teamId: string) => allTeams.find((team) => team.teamId === teamId);
 
-  if (teams.length === 0) {
+  if (allTeams.length === 0) {
     return (
       <RefreshableScroll className="flex-1 px-4 pt-6">
         <Text>{t('schedule.empty')}</Text>
@@ -205,7 +207,7 @@ export default function ScheduleScreen() {
       <Text className="mb-2 text-xl font-semibold text-ink">{dayTitle(selected, zone, appLocale)}</Text>
       {dayEvents.length === 0 ? <Text className="mb-3 text-base text-muted">{t('schedule.nothingScheduled')}</Text> : null}
       {dayEvents.map((item) => {
-        const eventTeam = teams.find((team) => team.teamId === item.teamId);
+        const eventTeam = teamOf(item.teamId);
         return (
           <EventRow
             key={`${item.teamId}-${item.eventId}-${item.startsAt}`}
@@ -215,6 +217,7 @@ export default function ScheduleScreen() {
             teamName={singleTeam ? undefined : eventTeam?.name}
             userId={api.user?.userId}
             kids={kidsOnTeam(family, item.teamId)}
+            guardianOnly={eventTeam?.guardianOnly === true}
             canManage={manageable.some((team) => team.teamId === item.teamId)}
             canDelete={manageable.some((team) => team.teamId === item.teamId) && item.fixtureId === undefined}
             onView={() => setViewingKey({ teamId: item.teamId, eventId: item.eventId, startsAt: item.startsAt })}
@@ -258,10 +261,11 @@ export default function ScheduleScreen() {
           <EventDetail
             item={viewing}
             teamId={viewing.teamId}
-            zone={teams.find((team) => team.teamId === viewing.teamId)?.timeZone ?? zone}
-            teamName={singleTeam ? undefined : teams.find((team) => team.teamId === viewing.teamId)?.name}
+            zone={teamOf(viewing.teamId)?.timeZone ?? zone}
+            teamName={singleTeam ? undefined : teamOf(viewing.teamId)?.name}
             userId={api.user?.userId}
             kids={kidsOnTeam(family, viewing.teamId)}
+            guardianOnly={teamOf(viewing.teamId)?.guardianOnly === true}
             maps={primaryMaps}
             canManage={manageable.some((team) => team.teamId === viewing.teamId)}
             canShare={manageable.some((team) => team.teamId === viewing.teamId)}

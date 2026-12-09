@@ -34,6 +34,7 @@ export const EventDetail = ({
   teamName,
   userId,
   kids = [],
+  guardianOnly = false,
   maps,
   canManage,
   canShare,
@@ -47,6 +48,8 @@ export const EventDetail = ({
   userId: string | undefined;
   /** Linked children on this team. */
   kids?: readonly Kid[];
+  /** The caller is not on this team, only a linked child is: show what they may act on. */
+  guardianOnly?: boolean;
   maps: MapsProvider;
   canManage: boolean;
   canShare: boolean;
@@ -56,7 +59,7 @@ export const EventDetail = ({
   const { t } = useTranslation();
   const { api } = useApp();
   const [error, setError] = useState<string | undefined>();
-  const roster = useQuery(membersQuery(api, teamId)).data ?? [];
+  const roster = useQuery({ ...membersQuery(api, teamId), enabled: !guardianOnly }).data ?? [];
   const byId = new Map(roster.map((member) => [member.userId, member]));
   const hour12 = useHour12();
   const mine = item.rsvps.find((rsvp) => rsvp.userId === userId)?.status;
@@ -100,9 +103,19 @@ export const EventDetail = ({
           <MapPicker latitude={item.latitude} longitude={item.longitude} readOnly />
         </View>
       ) : null}
-      <Text className="mt-4 text-base font-semibold text-ink">{t('schedule.yourRsvp')}</Text>
-      <RsvpChoices mine={mine} onRsvp={(status) => onRsvp(status)} />
+      {guardianOnly ? null : (
+        <>
+          <Text className="mt-4 text-base font-semibold text-ink">{t('schedule.yourRsvp')}</Text>
+          <RsvpChoices mine={mine} onRsvp={(status) => onRsvp(status)} />
+        </>
+      )}
       <KidRsvps item={item} kids={kids} onRsvp={onRsvp} />
+      {guardianOnly ? (
+        <View className="mt-4">
+          <SignupsSection item={item} teamId={teamId} userId={undefined} kids={kids} canManage={false} />
+        </View>
+      ) : (
+      <>
       <Text className="mb-1 mt-4 text-base font-semibold text-ink">{t('schedule.attendance')}</Text>
       <Text className="mb-2 text-base text-muted">{t('schedule.short', { count: short })}</Text>
       <ErrorText message={error} />
@@ -157,6 +170,8 @@ export const EventDetail = ({
       {item.eventType === 'game' ? (
         <LineupEditor item={item} teamId={teamId} roster={roster} canManage={canManage} nameOf={nameOf} />
       ) : null}
+      </>
+      )}
     </View>
   );
 };

@@ -221,6 +221,25 @@ export const teamListSchema = z
   })
   .strict();
 
+/** A team a linked child is on and the caller is not. */
+export const familyTeamSchema = z
+  .object({
+    teamId: z.string().min(1),
+    name: z.string().min(1),
+    timeZone: z.string().min(1),
+    theme: teamThemeSchema.optional(),
+    /** The caller's children on this team. */
+    childIds: z.array(z.string().min(1)).min(1),
+  })
+  .strict();
+
+/** `GET /teams/family`: children's teams the caller is not on. */
+export const familyTeamListSchema = z
+  .object({
+    teams: z.array(familyTeamSchema),
+  })
+  .strict();
+
 /**
  * One person on `GET /teams/:teamId/members`.
  *
@@ -424,6 +443,9 @@ export type SearchTeamDirectoryQuery = z.infer<
 
 /** Inferred type for {@link teamListSchema}. */
 export type TeamList = z.infer<typeof teamListSchema>;
+
+/** Inferred type for {@link familyTeamListSchema}. */
+export type FamilyTeamList = z.infer<typeof familyTeamListSchema>;
 
 /** Inferred type for {@link teamMemberSchema}. */
 export type TeamMember = z.infer<typeof teamMemberSchema>;

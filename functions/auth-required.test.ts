@@ -54,6 +54,7 @@ const PROTECTED: Record<string, RouteCase[]> = {
   teams: [
     { route: 'handleCreateTeam', method: 'POST', path: '/teams' },
     { route: 'handleListTeams', method: 'GET', path: '/teams' },
+    { route: 'handleListFamilyTeams', method: 'GET', path: '/teams/family' },
     { route: 'handleSearchDirectory', method: 'GET', path: '/teams/directory', query: 'q=pigs' },
     { route: 'handleGetInvite', method: 'GET', path: '/teams/invite/code-1' },
     { route: 'handleAcceptInvite', method: 'POST', path: '/teams/invite/code-1/accept' },

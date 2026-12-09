@@ -39,6 +39,7 @@ vi.mock('./auth/profile.js', async (importOriginal) => {
 
 const { handler: identity } = await import('../identity/src/handler.js');
 const { handler: schedule } = await import('../schedule/src/handler.js');
+const { handler: teams } = await import('../teams/src/handler.js');
 
 type Handler = (event: APIGatewayProxyEventV2) => Promise<APIGatewayProxyStructuredResultV2>;
 
@@ -190,5 +191,54 @@ describe('guardian RSVP for a child', () => {
     memoryTable.put({ [TABLE_PK]: userPk('mom'), [TABLE_SK]: childSk('kid2'), adultId: 'mom', minorId: 'kid2' });
     const refused = await call(schedule, 'PUT', '/schedule/teams/t1/rsvps', 'mom', { ...body, forUserId: 'kid2' });
     expect(refused).toMatchObject({ status: 400, body: { error: 'rsvp_member_not_found' } });
+  });
+});
+
+describe('guardian who is not on the child’s team', () => {
+  const body = { eventId: 'e1', occurrenceStartsAt: '2026-09-02T17:00:00.000Z', status: 'going' };
+  const window = '?from=2026-09-01T00:00:00.000Z&to=2026-09-30T23:59:59.999Z';
+
+  beforeEach(async () => {
+    memoryTable.clear();
+    profile('mom', 'adult');
+    profile('kid', 'minor');
+    profile('other', 'adult');
+    memoryTable.put({ [TABLE_PK]: teamPk('t1'), [TABLE_SK]: teamMetaSk(), teamId: 't1', name: 'Hawks', timeZone: 'UTC' });
+    memoryTable.put({
+      [TABLE_PK]: teamPk('t1'),
+      [TABLE_SK]: eventSk('e1'),
+      eventId: 'e1',
+      teamId: 't1',
+      eventType: 'practice',
+      title: 'Practice',
+      startsAt: '2026-09-02T17:00:00.000Z',
+      createdBy: 'kid',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    member('kid', 'player');
+    await link();
+  });
+
+  it('lists the child’s team, reads its schedule, and answers only for the child', async () => {
+    expect((await call(teams, 'GET', '/teams/family', 'mom')).body).toEqual({
+      teams: [{ teamId: 't1', name: 'Hawks', timeZone: 'UTC', childIds: ['kid'] }],
+    });
+    expect((await call(schedule, 'GET', `/schedule/teams/t1${window}`, 'mom')).status).toBe(200);
+    expect((await call(schedule, 'PUT', '/schedule/teams/t1/rsvps', 'mom', { ...body, forUserId: 'kid' })).body).toMatchObject({
+      userId: 'kid',
+      setBy: 'mom',
+    });
+    expect((await call(schedule, 'PUT', '/schedule/teams/t1/rsvps', 'mom', body)).status).toBe(403);
+  });
+
+  it('drops a team from the family list once the parent joins it', async () => {
+    member('mom', 'parent');
+    expect((await call(teams, 'GET', '/teams/family', 'mom')).body).toEqual({ teams: [] });
+  });
+
+  it('keeps an unlinked adult out', async () => {
+    expect((await call(schedule, 'GET', `/schedule/teams/t1${window}`, 'other')).status).toBe(403);
+    expect((await call(teams, 'GET', '/teams/family', 'other')).body).toEqual({ teams: [] });
   });
 });
