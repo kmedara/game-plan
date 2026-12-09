@@ -107,4 +107,5 @@ Where each outside service is managed. Staging and production are separate AWS a
 | Google Cloud | [Credentials](https://console.cloud.google.com/apis/credentials) | Maps Platform keys ([terraform-google](infrastructure/terraform-google/README.md)), Play service account for EAS submit |
 | Firebase | [Console](https://console.firebase.google.com/) | FCM V1 service account key for Android push |
 | Stripe | [Dashboard](https://dashboard.stripe.com/) | Billing plans, Connect payments, webhooks ([test mode](https://dashboard.stripe.com/test/dashboard) for staging) |
+| ImprovMX | [Dashboard](https://app.improvmx.com/) | Forwards `support@` mail to an existing inbox ([docs/email.md](docs/email.md)) |
 | GitHub | [Actions](https://github.com/kmedara/game-plan/actions) | CI, deploys, and the `staging` / `production` [environments](https://github.com/kmedara/game-plan/settings/environments) |
