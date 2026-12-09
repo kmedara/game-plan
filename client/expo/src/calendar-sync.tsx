@@ -5,8 +5,9 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
+import RefreshCw from 'lucide-react-native/icons/refresh-cw';
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { subscribeUrl, type CalendarApp } from './calendar-links';
 import { errorMessageKey, queryError } from './errors';
@@ -23,7 +24,7 @@ const APPS: readonly { app: CalendarApp; label: string }[] = [
 
 export const CalendarSync = () => {
   const { t } = useTranslation();
-  const { api } = useApp();
+  const { api, brand } = useApp();
   const queryClient = useQueryClient();
   // The link is created on first request, so wait until the person asks for it.
   const [open, setOpen] = useState(false);
@@ -37,12 +38,22 @@ export const CalendarSync = () => {
 
   return (
     <View className="mb-2 mt-4">
-      <Text className="mb-1 text-lg font-semibold text-ink">{t('calendarSync.title')}</Text>
+      <View className="mb-1 flex-row items-center justify-between">
+        <Text className="text-lg font-semibold text-ink">{t('calendarSync.title')}</Text>
+        {!open ? (
+          <Pressable
+            className="h-11 w-11 items-center justify-center"
+            onPress={() => setOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={t('calendarSync.show')}
+          >
+            <RefreshCw color={brand.secondary} size={22} strokeWidth={2} />
+          </Pressable>
+        ) : null}
+      </View>
       <Text className="mb-2 text-muted">{t('calendarSync.hint')}</Text>
       <ErrorText message={error ?? (loadError === undefined ? undefined : t(errorMessageKey(loadError, 'errors.common.loadFailed')))} />
-      {!open ? (
-        <Button label={t('calendarSync.show')} tone="secondary" onPress={() => setOpen(true)} />
-      ) : feed.data === undefined ? (
+      {!open ? null : feed.data === undefined ? (
         <Text className="text-muted">{t('common.loading')}</Text>
       ) : (
         <>

@@ -7,6 +7,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import Pencil from 'lucide-react-native/icons/pencil';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -129,7 +130,7 @@ const EditSheet = ({ person, onClose }: { person: MedicalPerson; onClose: () => 
 /** Profile section: the caller's own record and each child's. */
 export const EmergencyInfoSection = () => {
   const { t } = useTranslation();
-  const { api } = useApp();
+  const { api, brand } = useApp();
   const people = useQuery({ queryKey: queryKeys.medical, queryFn: () => api.listMedical() });
   const [editing, setEditing] = useState<MedicalPerson | undefined>();
   const loadError = queryError(people.error);
@@ -142,15 +143,21 @@ export const EmergencyInfoSection = () => {
       <ErrorText message={loadError === undefined ? undefined : t(errorMessageKey(loadError, 'errors.common.loadFailed'))} />
       {(people.data ?? []).map((person) => (
         <View key={person.userId} className="mb-3 rounded-xl bg-inset p-3">
-          <Text className="mb-1 font-semibold text-ink">{person.displayName}</Text>
+          <View className="mb-1 flex-row items-center justify-between">
+            <Text className="font-semibold text-ink">{person.displayName}</Text>
+            {person.canEdit ? (
+              <Pressable
+                className="-my-2 h-10 w-10 items-center justify-center"
+                onPress={() => setEditing(person)}
+                accessibilityRole="button"
+                accessibilityLabel={`${t('emergency.edit')} ${person.displayName}`}
+              >
+                <Pencil color={brand.secondary} size={18} strokeWidth={2} />
+              </Pressable>
+            ) : null}
+          </View>
           <InfoSummary info={person.info} />
-          {person.canEdit ? (
-            <View className="mt-2">
-              <Button label={t('emergency.edit')} tone="secondary" onPress={() => setEditing(person)} />
-            </View>
-          ) : (
-            <Text className="mt-1 text-sm text-muted">{t('emergency.guardianKeeps')}</Text>
-          )}
+          {person.canEdit ? null : <Text className="mt-1 text-sm text-muted">{t('emergency.guardianKeeps')}</Text>}
         </View>
       ))}
       {editing !== undefined ? <EditSheet person={editing} onClose={() => setEditing(undefined)} /> : null}
