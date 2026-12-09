@@ -282,6 +282,7 @@
     "carpoolEmpty": "No rides offered yet.",
     "seatsTaken": "{{taken}} of {{seats}} seats",
     "offerSeats": "Seats you are offering",
+    "moreSeats": "One more seat",
     "clearOffer": "Clear your offer",
     "claimRide": "Claim a seat",
     "leaveRide": "Leave this ride",

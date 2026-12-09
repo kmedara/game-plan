@@ -282,6 +282,7 @@
     "carpoolEmpty": "Nadie ofrece viaje todavía.",
     "seatsTaken": "{{taken}} de {{seats}} asientos",
     "offerSeats": "Asientos que ofreces",
+    "moreSeats": "Un asiento más",
     "clearOffer": "Quitar tu oferta",
     "claimRide": "Tomar un asiento",
     "leaveRide": "Dejar este viaje",
