@@ -20,6 +20,7 @@ import type {
   ApprovedJoinRequest,
   BillingInterval,
   OauthProviders,
+  OrgDashboard,
   OrgDetail,
   OrgList,
   OrgSummary,
@@ -44,10 +45,23 @@ import type {
   CreateChargeBody,
   Due,
   MyDues,
+  AttachPracticeFileBody,
+  CopyPracticePlanBody,
+  CreatePracticePlanBody,
+  PracticeAttachmentUploadBody,
+  PracticeLibraryEntry,
+  PracticeLibraryList,
+  PracticePlanLink,
+  PracticePlanLinkQuery,
+  PublishPracticePlanBody,
+  PutPracticePlanLinkBody,
   CreateWaiverBody,
   CreateWaiverFromTemplateBody,
   CreateWaiverTemplateBody,
   MyWaivers,
+  PracticePlan,
+  PracticePlanList,
+  UpdatePracticePlanBody,
   SignWaiverBody,
   UpdateWaiverBody,
   UpdateWaiverTemplateBody,
@@ -679,6 +693,10 @@ export class ApiClient {
     return this.request('GET', `/orgs/${orgId}`);
   }
 
+  async getOrgDashboard(orgId: string): Promise<OrgDashboard> {
+    return this.request('GET', `/orgs/${orgId}/dashboard`);
+  }
+
   async renameOrg(orgId: string, name: string): Promise<OrgSummary> {
     return this.request('PATCH', `/orgs/${orgId}`, { name });
   }
@@ -759,6 +777,67 @@ export class ApiClient {
   async listMyDues(): Promise<MyDues['dues']> {
     const data = await this.request<MyDues>('GET', '/payments/me/dues');
     return data.dues;
+  }
+
+  async listPracticePlans(teamId: string): Promise<PracticePlanList['plans']> {
+    const data = await this.request<PracticePlanList>('GET', `/teams/${teamId}/practice-plans`);
+    return data.plans;
+  }
+
+  async createPracticePlan(teamId: string, body: CreatePracticePlanBody): Promise<PracticePlan> {
+    return this.request('POST', `/teams/${teamId}/practice-plans`, body);
+  }
+
+  async updatePracticePlan(teamId: string, planId: string, body: UpdatePracticePlanBody): Promise<PracticePlan> {
+    return this.request('PATCH', `/teams/${teamId}/practice-plans/${planId}`, body);
+  }
+
+  async deletePracticePlan(teamId: string, planId: string): Promise<void> {
+    await this.request('DELETE', `/teams/${teamId}/practice-plans/${planId}`);
+  }
+
+  async signPracticeAttachmentUpload(
+    teamId: string,
+    body: PracticeAttachmentUploadBody,
+  ): Promise<{ uploadUrl: string; objectKey: string }> {
+    return this.request('POST', `/media/teams/${teamId}/practice-plans/uploads`, body);
+  }
+
+  async attachPracticeFile(teamId: string, planId: string, body: AttachPracticeFileBody): Promise<PracticePlan> {
+    return this.request('PUT', `/media/teams/${teamId}/practice-plans/${planId}/attachment`, body);
+  }
+
+  async detachPracticeFile(teamId: string, planId: string): Promise<PracticePlan> {
+    return this.request('DELETE', `/media/teams/${teamId}/practice-plans/${planId}/attachment`);
+  }
+
+  async getPracticePlanLink(teamId: string, query: PracticePlanLinkQuery): Promise<PracticePlanLink> {
+    const params = new URLSearchParams({ eventId: query.eventId, occurrenceStartsAt: query.occurrenceStartsAt });
+    return this.request('GET', `/schedule/teams/${teamId}/practice-plan?${params}`);
+  }
+
+  async putPracticePlanLink(teamId: string, body: PutPracticePlanLinkBody): Promise<PracticePlanLink> {
+    return this.request('PUT', `/schedule/teams/${teamId}/practice-plan`, body);
+  }
+
+  async listTeamPracticeLibrary(teamId: string): Promise<PracticeLibraryList> {
+    return this.request('GET', `/teams/${teamId}/practice-library`);
+  }
+
+  async copyPracticePlan(teamId: string, body: CopyPracticePlanBody): Promise<PracticePlan> {
+    return this.request('POST', `/teams/${teamId}/practice-plans/from-library`, body);
+  }
+
+  async listOrgPracticeLibrary(orgId: string): Promise<PracticeLibraryList> {
+    return this.request('GET', `/orgs/${orgId}/practice-library`);
+  }
+
+  async publishPracticePlan(orgId: string, body: PublishPracticePlanBody): Promise<PracticeLibraryEntry> {
+    return this.request('POST', `/orgs/${orgId}/practice-library`, body);
+  }
+
+  async removePracticeLibraryEntry(orgId: string, entryId: string): Promise<void> {
+    await this.request('DELETE', `/orgs/${orgId}/practice-library/${entryId}`);
   }
 
   async listMyWaivers(): Promise<MyWaivers['waivers']> {

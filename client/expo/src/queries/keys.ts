@@ -48,10 +48,16 @@ export const queryKeys = {
   waiverSignature: (teamId: string, waiverId: string, memberId: string) =>
     ['waiverSignature', teamId, waiverId, memberId] as const,
   teamWaiverTemplates: (teamId: string) => ['teamWaiverTemplates', teamId] as const,
+  practicePlans: (teamId: string) => ['practicePlans', teamId] as const,
+  practicePlanLink: (teamId: string, eventId: string, occurrenceStartsAt: string) =>
+    ['practicePlanLink', teamId, eventId, occurrenceStartsAt] as const,
+  practiceLibrary: (teamId: string) => ['practiceLibrary', teamId] as const,
+  orgPracticeLibrary: (orgId: string) => ['orgPracticeLibrary', orgId] as const,
   orgWaiverTemplates: (orgId: string) => ['orgWaiverTemplates', orgId] as const,
   teamBilling: (teamId: string) => ['teamBilling', teamId] as const,
   orgs: ['orgs'] as const,
   org: (orgId: string) => ['org', orgId] as const,
+  orgDashboard: (orgId: string) => ['orgDashboard', orgId] as const,
   teamOrg: (teamId: string) => ['teamOrg', teamId] as const,
 };
 

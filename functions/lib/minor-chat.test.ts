@@ -15,6 +15,7 @@ import {
   isMinorChatMembershipAllowed,
   requiredGuardianIds,
   sharesTeam,
+  isUnderSelfSignupAge,
 } from '@gameplan/rules';
 
 /** Builds a chat participant for the minor-rule tests. */
@@ -54,6 +55,15 @@ describe('account rules', () => {
     expect(accountKindForProfile('2010-01-01', 'adult', new Date('2026-10-13T00:00:00.000Z'))).toBe(
       'minor',
     );
+  });
+
+  it('refuses self sign-up before the 13th birthday', () => {
+    const now = new Date('2026-12-08T12:00:00.000Z');
+    expect(isUnderSelfSignupAge('2013-12-08', now)).toBe(false);
+    expect(isUnderSelfSignupAge('2013-12-09', now)).toBe(true);
+    expect(isUnderSelfSignupAge('2018-01-01', now)).toBe(true);
+    expect(isUnderSelfSignupAge('1990-05-15', now)).toBe(false);
+    expect(() => isUnderSelfSignupAge('not-a-date', now)).toThrow('invalid_birthday');
   });
 
   it('rejects a future or malformed birthday', () => {

@@ -75,8 +75,38 @@ Terraform creates the endpoints and writes signing secrets to Parameter Store on
 
 ### Idempotency and ordering
 
-- **Dues:** Due writes use conditional `version`. Events apply only to the team whose connected account sent them. Checkout sessions are reused when still open.
-- **Billing:** Subscription events are the source of truth for `PLAN` rows. Checkout completion mainly records `BILLING` / `STRIPE_CUSTOMER#`. Writes skip when `stripeEventCreated` on the stored row is newer; `incomplete` subscriptions write nothing. Org-copied plans block a team's own subscription from overwriting.
+**Dues.** Checkout refuses a due that is already settled (`paid`, `paid_offline`, or `waived`). A `pending` due reuses its Checkout URL while that session is still `open`. A session Stripe already marks `complete` is treated as settled.
+
+A new session is created on the connected account with Stripe idempotency key `checkout:<teamId>:<chargeId>:<memberId>:<due.version>:<returnTo>` (`functions/payments/src/routes/checkout.ts`). Stripe stores the first response for that key on that account and replays it for later calls, including the client's own network retry, so a double tap does not open two sessions.
+
+| Part | Why it is in the key |
+| --- | --- |
+| `teamId`, `chargeId`, `memberId` | One due. Another member, or another charge, is a different payment. The key is also scoped to the connected account (`stripeAccount`), so the same string on another team cannot replay this session. |
+| `due.version` | The due as it was read. Saving the session bumps `version`, so a later checkout is not a replay of the earlier create. The same version means the caller still has the row the first request used. |
+| `returnTo` | `app` or `web`. That choice is the success and cancel URL on the session. Stripe rejects a reused key whose body differs, so each return target needs its own key. |
+
+Two requests that read the same version and the same `returnTo` therefore receive one session. `updateDue` stores `pending` and that session id only if `version` is still the one that was read. If the create succeeded and the save did not, the retry uses the same key, gets the same session back, and saves it.
+
+The key does not include the amount or the title. Those change only through a write that bumps `version`, which changes the key. A different `returnTo` at the same version is a second key and can create a second open session; one save wins, and the other session can still be paid (see `duplicate_payment` below).
+
+Stripe keeps the key for about 24 hours. After the session expires, a checkout that still sees the old `version` (the expire webhook has not bumped it yet) replays that expired session instead of creating a new one. Once the webhook sets the due back to `unpaid`, `version` has moved and the next checkout gets a new key.
+
+The payments webhook checks the signature on the raw body and applies a Connect event only when `event.account` is that team's connected account. Handlers are safe to run twice:
+
+- `checkout.session.completed` is ignored unless `payment_status` is `paid`. A delayed method waits for `checkout.session.async_payment_succeeded`.
+- A retry for the session already stored on a `paid` due does nothing. A **different** session paying the same due is logged as `duplicate_payment` and is not refunded automatically; refund it in the Stripe Dashboard.
+- `checkout.session.expired` and `checkout.session.async_payment_failed` set the due back to `unpaid` only while it is still `pending` for that session id.
+- A full `charge.refunded` marks the due `refunded` only when the payment intent matches. Partial refunds are ignored. A refunded due is outstanding again and can be paid once more.
+
+Staff status changes (`paid_offline`, `waived`, `unpaid`) also check `version`. They cannot reset a due already `paid` through Stripe (`paid_in_app`); that payment is undone by a refund. Marking a due offline clears `checkoutSessionId` on the row and does not cancel an open Checkout session, so that session can still be paid.
+
+The payment-received notification is queued after the row is saved and can be delivered twice. Clients should tolerate that. See [concurrency.md](concurrency.md).
+
+**Billing.** Checkout does not reuse a session and does not send a Stripe idempotency key. It is refused when the team or organization is already on a paid tier (`already_subscribed`), and a team whose plan comes from an organization cannot start its own (`managed_by_organization`). Two checkouts started while the plan is still free can both be paid; the app does not cancel the extra subscription.
+
+Subscription events are the source of truth for `PLAN` rows. Checkout completion records `BILLING` / `STRIPE_CUSTOMER#` only. Writes skip when `stripeEventCreated` on the stored row is newer. A lost `version` check is left for Stripe to retry. `incomplete` subscriptions write nothing. Unknown price lookup keys are skipped. A plan copied from an organization ignores the team's own subscription events.
+
+The Stripe client retries network failures twice (`maxNetworkRetries: 2`).
 
 ## Keys and Parameter Store
 
@@ -110,13 +140,13 @@ Stripe API version pinned in Terraform: `2026-08-26.dahlia` (must stay aligned w
 
 **Changing webhook events:** Add to `stripe.tf` and to the handler `switch`.
 
-**Not managed in Terraform:** Secret API key for Lambdas, default billing portal configuration (code uses account default).
+**Not managed in Terraform:** Secret API key for Lambdas, default billing portal configuration (code uses account default), turning on **Connect** for the platform account (once per Stripe account, in the [dashboard](https://dashboard.stripe.com/connect)), and turning on **Accounts v1 support** ([Settings → Developers → API policies](https://dashboard.stripe.com/settings/developers/api-policies/feat_accounts_v1_support)). Platforms new to Connect have v1 account creation off by default, and dues create Express accounts through v1 (`accounts.create`). Do both in test mode and in live mode. Until both are on, team payment setup fails and the API answers `503 payments_not_configured`.
 
 ## Subscriptions (product behavior)
 
 Premium and organization plans are **Stripe Billing** subscriptions on the **platform** account, sold on the **website**; the parent add-on goes through Apple and Google in-app purchase ([store-release.md](store-release.md)).
 
-The **`billing`** area opens Checkout (`POST /billing/teams/:teamId/checkout`, `manage_billing`) and the customer portal for plan changes, cards, cancellation, and invoices. Prices are found by **lookup key** (`premium_monthly`, `premium_yearly`, …), so test and live mode run the same code and a price change needs no deploy. Stripe returns to a fixed `GET /billing/return` with a target from a closed list (`app` or `web`), like dues.
+The **`billing`** area opens Checkout (`POST /billing/teams/:teamId/checkout`, `POST /billing/orgs/:orgId/checkout`, `manage_billing` for a team) and the customer portal for plan changes, cards, cancellation, and invoices. Prices are found by **lookup key** (`premium_monthly`, `premium_yearly`, …), so test and live mode run the same code and a price change needs no deploy. Checkout is refused when that team or organization already pays. There is no Checkout idempotency key, so two sessions opened while the plan is still free can both be paid, and the extra subscription is not cancelled. Stripe returns to a fixed `GET /billing/return` with a target from a closed list (`app` or `web`), like dues.
 
 **Source of truth:** subscription webhook events update `PLAN` rows. Checkout completion only records the customer (`TEAM#id` / `BILLING`, plus `STRIPE_CUSTOMER#<id>` when metadata is missing). Plan writes skip when the stored row came from a newer Stripe event (`stripeEventCreated`); every write is conditional on `version`. **`incomplete`** subscriptions write nothing. A team whose plan comes from an organization cannot start its own subscription, and its own subscription events do not overwrite the organization's plan.
 

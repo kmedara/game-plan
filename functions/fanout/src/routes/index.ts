@@ -3,10 +3,10 @@
  */
 
 import type { HttpRoute } from '../../../lib/pipeline.js';
-import { handleDeliver } from './deliver.js';
+import { handleDeliver, handleDeliverPush, handleDeliverSocket } from './deliver.js';
 import { handleSqs } from './sqs.js';
 
-export { handleDeliver, handleSqs };
+export { handleDeliver, handleDeliverPush, handleDeliverSocket, handleSqs };
 
-/** The local HTTP deliver route. SQS batches are not matched here. */
-export const httpRoutes: readonly HttpRoute[] = [handleDeliver];
+/** The local HTTP deliver routes. SQS batches are not matched here. */
+export const httpRoutes: readonly HttpRoute[] = [handleDeliver, handleDeliverSocket, handleDeliverPush];
