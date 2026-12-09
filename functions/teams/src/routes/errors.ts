@@ -20,6 +20,8 @@ export const mapTeamsError = areaErrors((error) => {
     case "waiver_not_found":
     case "template_not_found":
     case "signature_not_found":
+    case "practice_plan_not_found":
+    case "library_entry_not_found":
       return notFound();
     case "not_signer":
       return forbidden(error.message);

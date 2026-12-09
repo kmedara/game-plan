@@ -139,6 +139,7 @@ import {
   createOrgBodySchema,
   orgAnnouncementBodySchema,
   orgCheckoutBodySchema,
+  orgDashboardSchema,
   orgDetailSchema,
   orgListSchema,
   orgSummarySchema,
@@ -847,6 +848,12 @@ const AREAS: Record<string, AreaSpec> = {
       '/orgs/{orgId}': {
         get: { summary: 'Teams, admins, and plan', response: orgDetailSchema },
         patch: { summary: 'Rename', body: updateOrgBodySchema, response: orgSummarySchema },
+      },
+      '/orgs/{orgId}/dashboard': {
+        get: {
+          summary: 'Coaching staff, missing waivers, and upcoming games across member teams (organization plan)',
+          response: orgDashboardSchema,
+        },
       },
       '/orgs/{orgId}/admins': {
         post: { summary: 'Add an adult admin by email (owner only)', body: addOrgAdminBodySchema, response: orgDetailSchema },

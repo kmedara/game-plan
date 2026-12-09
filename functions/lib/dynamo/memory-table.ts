@@ -154,6 +154,11 @@ const queryRows = (input: QueryInput): Row[] => {
 export const memoryAccess = {
   getItem: async <T extends Row>(pk: string, sk: string): Promise<T | undefined> =>
     store.get(itemKey(pk, sk)) as T | undefined,
+  batchGetItems: async <T extends Row>(keys: readonly { pk: string; sk: string }[]): Promise<T[]> =>
+    keys.flatMap(({ pk, sk }) => {
+      const row = store.get(itemKey(pk, sk));
+      return row === undefined ? [] : [row as T];
+    }),
   putItem: async (
     item: Row,
     options: {

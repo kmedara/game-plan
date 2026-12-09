@@ -64,6 +64,8 @@ export type PartitionGrant = {
   remove?: readonly string[];
   /** Also allow `TransactWriteItems` on the write prefixes. */
   transact?: boolean;
+  /** Also allow `BatchGetItem` on the read prefixes. */
+  batchRead?: boolean;
   /** Query the exact-email index. Its key is an email, not a `USER#` prefix. */
   emailIndex?: boolean;
   /** Query the WebSocket connection index. */
@@ -113,7 +115,9 @@ export const grantPartitions = (
   fn: iam.IGrantable,
   grant: PartitionGrant,
 ): void => {
-  allowPrefixes(fn, table, ['dynamodb:GetItem', 'dynamodb:Query'], grant.read ?? []);
+  const readActions = ['dynamodb:GetItem', 'dynamodb:Query'];
+  if (grant.batchRead === true) readActions.push('dynamodb:BatchGetItem');
+  allowPrefixes(fn, table, readActions, grant.read ?? []);
   const writeActions = ['dynamodb:PutItem', 'dynamodb:DeleteItem'];
   if (grant.transact === true) writeActions.push('dynamodb:TransactWriteItems');
   allowPrefixes(fn, table, writeActions, grant.write ?? []);

@@ -17,6 +17,8 @@ import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
+import * as sns from 'aws-cdk-lib/aws-sns';
+import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import type * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
@@ -270,6 +272,11 @@ export class Api extends Construct {
 
     const apiLoggingAccount = ensureApiGatewayLoggingRole(this);
 
+    // Producers publish each fan-out job once. The socket queue takes every job;
+    // the push queue takes only jobs that always push. The socket stage hands the
+    // push queue the rest, for recipients it could not reach.
+    const fanoutTopic = new sns.Topic(this, 'FanoutTopic', { topicName: 'gameplan-fanout' });
+
     const deadLetter = new sqs.Queue(this, 'FanoutDeadLetter', {
       queueName: 'gameplan-fanout-dlq',
       retentionPeriod: cdk.Duration.days(14),
@@ -277,17 +284,48 @@ export class Api extends Construct {
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
-    const queue = new sqs.Queue(this, 'FanoutQueue', {
-      queueName: 'gameplan-fanout',
-      visibilityTimeout: cdk.Duration.seconds(60),
+    const socketQueue = new sqs.Queue(this, 'FanoutSocketQueue', {
+      queueName: 'gameplan-fanout-socket',
+      // Six times the 29-second function timeout, as AWS recommends for Lambda consumers.
+      visibilityTimeout: cdk.Duration.seconds(180),
       encryption: sqs.QueueEncryption.SQS_MANAGED,
       deadLetterQueue: { queue: deadLetter, maxReceiveCount: 5 },
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
+    const pushDeadLetter = new sqs.Queue(this, 'FanoutPushDeadLetter', {
+      queueName: 'gameplan-fanout-push-dlq',
+      retentionPeriod: cdk.Duration.days(14),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    const pushQueue = new sqs.Queue(this, 'FanoutPushQueue', {
+      queueName: 'gameplan-fanout-push',
+      visibilityTimeout: cdk.Duration.seconds(180),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      deadLetterQueue: { queue: pushDeadLetter, maxReceiveCount: 5 },
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    // Raw delivery keeps the SQS body the job JSON, the same shape a direct enqueue sends.
+    fanoutTopic.addSubscription(new subscriptions.SqsSubscription(socketQueue, { rawMessageDelivery: true }));
+    fanoutTopic.addSubscription(
+      new subscriptions.SqsSubscription(pushQueue, {
+        rawMessageDelivery: true,
+        filterPolicy: { pushMode: sns.SubscriptionFilter.stringFilter({ allowlist: ['always'] }) },
+      }),
+    );
+
     const shared = { NODE_ENV: 'production', CLIENT_ORIGIN: props.corsOrigin };
     const tableEnv = { TABLE_NAME: props.table.tableName };
-    const queueEnv = { FANOUT_QUEUE_URL: queue.queueUrl };
+    const topicEnv = { FANOUT_TOPIC_ARN: fanoutTopic.topicArn };
+    const stageQueueEnv = {
+      FANOUT_SOCKET_QUEUE_URL: socketQueue.queueUrl,
+      FANOUT_SOCKET_QUEUE_ARN: socketQueue.queueArn,
+      FANOUT_PUSH_QUEUE_URL: pushQueue.queueUrl,
+      FANOUT_PUSH_QUEUE_ARN: pushQueue.queueArn,
+    };
     // Without the pool and client ids, token checks fall back to the laptop HS256 secret.
     const tokenEnv = {
       COGNITO_USER_POOL_ID: props.userPool.userPoolId,
@@ -360,12 +398,12 @@ export class Api extends Construct {
             MEDIA_BUCKET: props.mediaBucket.bucketName,
           };
         case 'teams':
-          return { ...shared, ...tableEnv, ...tokenEnv, ...queueEnv, ...inviteSendEnv };
+          return { ...shared, ...tableEnv, ...tokenEnv, ...topicEnv, ...inviteSendEnv };
         case 'socket':
           return { ...shared, ...tableEnv };
         case 'schedule':
         case 'chat':
-          return { ...shared, ...tableEnv, ...tokenEnv, ...queueEnv };
+          return { ...shared, ...tableEnv, ...tokenEnv, ...topicEnv };
         case 'media':
           return {
             ...shared,
@@ -381,17 +419,17 @@ export class Api extends Construct {
             GOOGLE_MAPS_API_KEY_PARAMETER: mapsKeyParameter,
           };
         case 'payments':
-          return { ...shared, ...tableEnv, ...tokenEnv, ...queueEnv, ...paymentsEnv };
+          return { ...shared, ...tableEnv, ...tokenEnv, ...topicEnv, ...paymentsEnv };
         case 'billing':
           return { ...shared, ...tableEnv, ...tokenEnv, ...billingEnv };
         case 'orgs':
           // The Stripe key keeps the extra-team quantity in step as teams join and leave.
-          return { ...shared, ...tableEnv, ...tokenEnv, ...queueEnv, STRIPE_SECRET_KEY_PARAMETER: stripeSecretKeyParameter };
+          return { ...shared, ...tableEnv, ...tokenEnv, ...topicEnv, STRIPE_SECRET_KEY_PARAMETER: stripeSecretKeyParameter };
         case 'fanout':
           return {
             ...shared,
             ...tableEnv,
-            ...queueEnv,
+            ...stageQueueEnv,
             VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY ?? '',
             VAPID_PRIVATE_KEY_PARAMETER: vapidPrivateKeyParameter,
             VAPID_SUBJECT: process.env.VAPID_SUBJECT ?? 'mailto:push@gameplan.local',
@@ -419,7 +457,7 @@ export class Api extends Construct {
       this,
       'stripe-payments-webhook',
       areaEntry('payments', 'webhook-handler.ts'),
-      { ...shared, ...tableEnv, ...queueEnv, ...paymentsEnv },
+      { ...shared, ...tableEnv, ...topicEnv, ...paymentsEnv },
     );
     allowParameterRead(paymentsWebhookFn, stripeSecretKeyParameter);
     allowParameterRead(paymentsWebhookFn, stripeWebhookSecretParameter);
@@ -516,15 +554,21 @@ export class Api extends Construct {
 
     functions.fanout.addEnvironment('WEBSOCKET_CALLBACK_URL', socketStage.callbackUrl);
     socketStage.grantManagementApiAccess(functions.fanout);
-    queue.grantSendMessages(functions.chat);
-    queue.grantSendMessages(functions.schedule);
-    queue.grantSendMessages(functions.teams);
-    queue.grantSendMessages(functions.fanout);
-    queue.grantSendMessages(functions.payments);
-    queue.grantSendMessages(functions.orgs);
-    queue.grantSendMessages(paymentsWebhookFn);
+    fanoutTopic.grantPublish(functions.chat);
+    fanoutTopic.grantPublish(functions.schedule);
+    fanoutTopic.grantPublish(functions.teams);
+    fanoutTopic.grantPublish(functions.payments);
+    fanoutTopic.grantPublish(functions.orgs);
+    fanoutTopic.grantPublish(paymentsWebhookFn);
+    // Fan-out enqueues slices, throttle retries, and push handoffs straight onto a stage queue.
+    socketQueue.grantSendMessages(functions.fanout);
+    pushQueue.grantSendMessages(functions.fanout);
+    // Separate caps keep a push backlog (Expo, Web Push) from starving live socket delivery.
     functions.fanout.addEventSource(
-      new SqsEventSource(queue, { batchSize: 10, reportBatchItemFailures: true }),
+      new SqsEventSource(socketQueue, { batchSize: 10, reportBatchItemFailures: true, maxConcurrency: 20 }),
+    );
+    functions.fanout.addEventSource(
+      new SqsEventSource(pushQueue, { batchSize: 10, reportBatchItemFailures: true, maxConcurrency: 10 }),
     );
 
     new events.Rule(this, 'ReminderSweep', {
@@ -640,8 +684,11 @@ export class Api extends Construct {
     });
     grantPartitions(props.table, functions.fanout, {
       read: [CHAT_PREFIX, TEAM_PREFIX, USER_PREFIX],
-      // A gone socket is deleted. LeadingKeys cannot limit DeleteItem to CONN#.
-      remove: [USER_PREFIX],
+      // A slice of recipients' device summaries is one BatchGetItem.
+      batchRead: true,
+      // Gone sockets and devices are deleted, and a device summary is rebuilt.
+      // LeadingKeys cannot limit these to the CONN#, DEVICE# and DEVICES rows.
+      write: [USER_PREFIX],
     });
     // Replace an unconfirmed signup so a later register can prove the same inbox,
     // and delete an account its owner asked to delete. `ListUsers` finds a
