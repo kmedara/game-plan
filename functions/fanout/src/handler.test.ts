@@ -11,14 +11,21 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const deliverFanoutJob = vi.fn();
+const deliverSocketJob = vi.fn();
+const deliverPushJob = vi.fn();
 
 vi.mock('./deliver.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./deliver.js')>();
   return {
     ...actual,
     deliverFanoutJob: (...args: unknown[]) => deliverFanoutJob(...args),
+    deliverSocketJob: (...args: unknown[]) => deliverSocketJob(...args),
+    deliverPushJob: (...args: unknown[]) => deliverPushJob(...args),
   };
 });
+
+const SOCKET_QUEUE_ARN = 'arn:aws:sqs:us-east-1:123:gameplan-fanout-socket';
+const PUSH_QUEUE_ARN = 'arn:aws:sqs:us-east-1:123:gameplan-fanout-push';
 
 const { handler } = await import('./handler.js');
 
@@ -140,12 +147,37 @@ describe('fanout handler HTTP', () => {
     const result = httpResult(await handler(httpEvent('POST', '/', validChatJob)));
     expect(result.statusCode).toBe(404);
   });
+
+  it('runs only the socket stage on POST /fanout/deliver/socket', async () => {
+    deliverSocketJob.mockResolvedValue(undefined);
+    const result = httpResult(await handler(httpEvent('POST', '/fanout/deliver/socket', validChatJob)));
+    expect(result.statusCode).toBe(204);
+    expect(deliverSocketJob).toHaveBeenCalledWith(validChatJob);
+    expect(deliverFanoutJob).not.toHaveBeenCalled();
+  });
+
+  it('runs only the push stage on POST /fanout/deliver/push', async () => {
+    deliverPushJob.mockResolvedValue(undefined);
+    const result = httpResult(await handler(httpEvent('POST', '/fanout/deliver/push', validChatJob)));
+    expect(result.statusCode).toBe(204);
+    expect(deliverPushJob).toHaveBeenCalledWith(validChatJob);
+    expect(deliverFanoutJob).not.toHaveBeenCalled();
+  });
 });
 
 describe('fanout handler SQS', () => {
   beforeEach(() => {
-    deliverFanoutJob.mockReset();
-    deliverFanoutJob.mockResolvedValue(undefined);
+    deliverSocketJob.mockReset();
+    deliverSocketJob.mockResolvedValue(undefined);
+    deliverPushJob.mockReset();
+    deliverPushJob.mockResolvedValue(undefined);
+    process.env.FANOUT_SOCKET_QUEUE_ARN = SOCKET_QUEUE_ARN;
+    process.env.FANOUT_PUSH_QUEUE_ARN = PUSH_QUEUE_ARN;
+  });
+
+  afterEach(() => {
+    delete process.env.FANOUT_SOCKET_QUEUE_ARN;
+    delete process.env.FANOUT_PUSH_QUEUE_ARN;
   });
 
   it('warns and continues on an invalid job body', async () => {
@@ -154,6 +186,7 @@ describe('fanout handler SQS', () => {
       Records: [
         {
           eventSource: 'aws:sqs',
+          eventSourceARN: SOCKET_QUEUE_ARN,
           body: JSON.stringify({ type: 'nope' }),
           messageId: 'bad-1',
         },
@@ -166,15 +199,16 @@ describe('fanout handler SQS', () => {
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('"event":"invalid_job"'),
     );
-    expect(deliverFanoutJob).not.toHaveBeenCalled();
+    expect(deliverSocketJob).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 
-  it('delivers a valid SQS record', async () => {
+  it('runs the socket stage for a record from the socket queue', async () => {
     const event = {
       Records: [
         {
           eventSource: 'aws:sqs',
+          eventSourceARN: SOCKET_QUEUE_ARN,
           body: JSON.stringify(validChatJob),
           messageId: 'ok-1',
         },
@@ -184,16 +218,59 @@ describe('fanout handler SQS', () => {
     const result = await handler(event);
 
     expect(result).toEqual({ batchItemFailures: [] });
-    expect(deliverFanoutJob).toHaveBeenCalledWith(validChatJob);
+    expect(deliverSocketJob).toHaveBeenCalledWith(validChatJob);
+    expect(deliverPushJob).not.toHaveBeenCalled();
+  });
+
+  it('runs the push stage for a record from the push queue', async () => {
+    const event = {
+      Records: [
+        {
+          eventSource: 'aws:sqs',
+          eventSourceARN: PUSH_QUEUE_ARN,
+          body: JSON.stringify(validChatJob),
+          messageId: 'ok-2',
+        },
+      ],
+    } as SQSEvent;
+
+    const result = await handler(event);
+
+    expect(result).toEqual({ batchItemFailures: [] });
+    expect(deliverPushJob).toHaveBeenCalledWith(validChatJob);
+    expect(deliverSocketJob).not.toHaveBeenCalled();
+  });
+
+  it('fails a record from an unknown queue without delivering it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const event = {
+      Records: [
+        {
+          eventSource: 'aws:sqs',
+          eventSourceARN: 'arn:aws:sqs:us-east-1:123:somewhere-else',
+          body: JSON.stringify(validChatJob),
+          messageId: 'stray-1',
+        },
+      ],
+    } as SQSEvent;
+
+    const result = await handler(event);
+
+    expect(result).toEqual({ batchItemFailures: [{ itemIdentifier: 'stray-1' }] });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"event":"unknown_queue"'));
+    expect(deliverSocketJob).not.toHaveBeenCalled();
+    expect(deliverPushJob).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('reports batch item failures when delivery throws', async () => {
-    deliverFanoutJob.mockRejectedValue(new Error('boom'));
+    deliverSocketJob.mockRejectedValue(new Error('boom'));
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const event = {
       Records: [
         {
           eventSource: 'aws:sqs',
+          eventSourceARN: SOCKET_QUEUE_ARN,
           body: JSON.stringify(validChatJob),
           messageId: 'fail-1',
         },
@@ -215,12 +292,13 @@ describe('fanout handler SQS', () => {
   });
 
   it('stringifies non-Error delivery failures in the error log', async () => {
-    deliverFanoutJob.mockRejectedValue('plain failure');
+    deliverSocketJob.mockRejectedValue('plain failure');
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const event = {
       Records: [
         {
           eventSource: 'aws:sqs',
+          eventSourceARN: SOCKET_QUEUE_ARN,
           body: JSON.stringify(validChatJob),
           messageId: 'fail-2',
         },

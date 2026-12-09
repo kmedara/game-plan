@@ -470,6 +470,15 @@ describe('identity oauth and session edges', () => {
     expect(missingBirthday.statusCode).toBe(400);
     expect(JSON.parse(missingBirthday.body ?? '')).toEqual({ error: 'birthday_required' });
 
+    const tooYoung = await handler(
+      httpEvent('POST', '/identity/profile/complete', {
+        headers: { authorization: `Bearer ${accessToken}` },
+        body: { birthday: `${new Date().getUTCFullYear() - 10}-01-01`, ...names },
+      }),
+    );
+    expect(tooYoung.statusCode).toBe(400);
+    expect(JSON.parse(tooYoung.body ?? '')).toEqual({ error: 'under_minimum_age' });
+
     const result = await handler(
       httpEvent('POST', '/identity/profile/complete', {
         headers: { authorization: `Bearer ${accessToken}` },

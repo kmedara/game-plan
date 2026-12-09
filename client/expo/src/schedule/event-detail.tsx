@@ -1,5 +1,5 @@
 /**
- * Occurrence sheet: time, place, RSVP, attendance, sign-ups, carpool, and lineup.
+ * Occurrence sheet: time, place, RSVP, attendance, practice plan, sign-ups, carpool, and lineup.
  */
 
 import { useQuery } from '@tanstack/react-query';
@@ -23,6 +23,7 @@ import { CarpoolSection } from './carpool-section';
 import { EventMeta } from './event-meta';
 import { SignupsSection } from './signups-section';
 import { LineupEditor } from './lineup-editor';
+import { PracticePlanSection } from './practice-plan-section';
 import { RsvpChoices, rsvpLabelKey, useHour12 } from './rsvp';
 
 export const EventDetail = ({
@@ -130,6 +131,7 @@ export const EventDetail = ({
           />
         ))}
       </View>
+      <PracticePlanSection item={item} teamId={teamId} />
       <SignupsSection item={item} teamId={teamId} userId={userId} canManage={canManage} />
       <CarpoolSection
         item={item}
