@@ -149,6 +149,17 @@ The app never reads the device's location; event addresses are typed by staff. D
 - **Team and club plans** are bought on the website through Stripe. On iOS the build shows "Plans are managed on the GamePlan website" and no price or link while `EXPO_PUBLIC_IOS_WEB_UPGRADE` is `false`. Turn it on (`<prefix>/ios-web-upgrade` = `true`) only for storefronts where Apple allows an external purchase link.
 - **Team dues** are payments for real-world activities (fees, uniforms, travel), which both stores allow outside in-app purchase. Say so in the review notes.
 - **Review notes:** give a demo adult account on a team with events, chat, and an open due. Note that the app is for organized teams, invite-only by design, and that minors' accounts are managed by their guardians.
+- **Review account.** `npm run review:account` makes that account in one step, with the target account's AWS credentials (for example `AWS_PROFILE`). It creates a confirmed Cognito user with a permanent password (no email is sent), an adult profile, an organization on a complimentary organization plan (no Stripe subscription), and a team in it with events, an RSVP, chat, a poll, a practice plan in the organization library, waivers, and an announcement. The account is the team's admin and the organization's owner, so every screen is open. Running it again resets the password and keeps the content.
+
+  ```sh
+  export AWS_PROFILE=<production profile> AWS_REGION=us-east-1
+  REVIEW_EMAIL=<an inbox you control> REVIEW_PASSWORD='<8+ chars, upper, lower, digit>' \
+  API_BASE_URL=https://<domain>/api \
+  USER_POOL_ID=$(aws cloudformation list-exports --query "Exports[?Name=='GamePlanUserPoolId'].Value" --output text) \
+  npm run review:account
+  ```
+
+  Dues need the team's Stripe payout account, so the script leaves them out; finish payout setup on the team's Payments page and add a due if review should see one. In Play Console, enter the email and password under **App content → App access** (choose that all or some functionality is restricted, and say to tap **Continue with email**). In App Store Connect they go in **App Review Information → Sign-in required**.
 - **Age rating:** answer "Yes" to user-generated content (team chat) and "No" to unrestricted web access. Do not choose the Kids category: the app is for teams that include minors, not directed at children.
 
 ## Still blocking the first submission
