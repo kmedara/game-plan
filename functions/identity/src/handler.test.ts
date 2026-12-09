@@ -10,7 +10,7 @@ import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IdentityProvider, IdentityTokens, UserProfileItem } from '../../lib/auth/identity-provider.js';
 import { issueLocalTokens } from '../../lib/auth/local-jwt.js';
-import { REFRESH_COOKIE } from '../../lib/auth/refresh-cookie.js';
+import { ACCESS_COOKIE, REFRESH_COOKIE } from '../../lib/auth/refresh-cookie.js';
 import { resetIdentityProvider, setIdentityProvider } from '../../lib/auth/provider.js';
 
 const profiles = new Map<string, UserProfileItem>();
@@ -28,6 +28,8 @@ vi.mock('../../lib/auth/profile.js', () => ({
     userId: string;
     email: string;
     displayName: string;
+    firstName?: string;
+    lastName?: string;
     accountKind: 'adult' | 'minor';
     birthday?: string;
     photoKey?: string | null;
@@ -40,6 +42,8 @@ vi.mock('../../lib/auth/profile.js', () => ({
       userId: input.userId,
       email: input.email,
       displayName: input.displayName,
+      ...(input.firstName !== undefined ? { firstName: input.firstName } : {}),
+      ...(input.lastName !== undefined ? { lastName: input.lastName } : {}),
       accountKind: input.accountKind,
       createdAt: input.createdAt ?? new Date().toISOString(),
       ...(input.birthday !== undefined ? { birthday: input.birthday } : {}),
@@ -136,6 +140,9 @@ const memoryProvider = (): IdentityProvider => {
       throw new Error('confirmation_not_required');
     },
     async logout() {},
+    async deleteUser(userId) {
+      users.delete(userId);
+    },
   };
 };
 
@@ -162,33 +169,61 @@ describe('identity handler (in-memory)', () => {
         body: {
           email,
           password,
-          displayName: 'Ada Player',
+          firstName: ' Ada ',
+          lastName: 'Player',
           birthday: '1990-05-15',
         },
       }),
     );
     expect(registered.statusCode).toBe(201);
     const session = JSON.parse(registered.body ?? '') as {
-      accessToken: string;
+      accessToken?: string;
       user: { email: string; accountKind: string; displayName: string };
       refreshToken?: string;
     };
+    expect(session.accessToken).toBeUndefined();
     expect(session.refreshToken).toBeUndefined();
     expect(session.user).toMatchObject({
       email,
       accountKind: 'adult',
       displayName: 'Ada Player',
+      firstName: 'Ada',
+      lastName: 'Player',
+      needsProfileCompletion: false,
     });
+
+    const withoutNames = await handler(
+      httpEvent('POST', '/identity/register', {
+        body: {
+          email: `nameless-${randomUUID()}@example.com`,
+          password,
+          displayName: 'Ada Player',
+          birthday: '1990-05-15',
+        },
+      }),
+    );
+    expect(withoutNames.statusCode).toBe(400);
 
     const refreshFromCookie = cookieValue(registered.cookies, REFRESH_COOKIE);
     expect(refreshFromCookie).toBeTruthy();
+    const accessFromCookie = cookieValue(registered.cookies, ACCESS_COOKIE);
+    expect(accessFromCookie).toBeTruthy();
 
     const me = await handler(
       httpEvent('GET', '/identity/me', {
-        headers: { authorization: `Bearer ${session.accessToken}` },
+        cookies: [`${ACCESS_COOKIE}=${encodeURIComponent(accessFromCookie!)}`],
+        headers: { 'sec-fetch-site': 'same-origin' },
       }),
     );
     expect(me.statusCode).toBe(200);
+
+    const crossOrigin = await handler(
+      httpEvent('GET', '/identity/me', {
+        cookies: [`${ACCESS_COOKIE}=${encodeURIComponent(accessFromCookie!)}`],
+        headers: { 'sec-fetch-site': 'cross-site' },
+      }),
+    );
+    expect(crossOrigin.statusCode).toBe(401);
     expect(JSON.parse(me.body ?? '')).toMatchObject({ email, displayName: 'Ada Player' });
 
     const cookieRefresh = await handler(
@@ -198,21 +233,40 @@ describe('identity handler (in-memory)', () => {
       }),
     );
     expect(cookieRefresh.statusCode).toBe(200);
+    expect(JSON.parse(cookieRefresh.body ?? '')).not.toHaveProperty('accessToken');
+    expect(cookieValue(cookieRefresh.cookies, ACCESS_COOKIE)).toBeTruthy();
+
+    // Page script can add the header, but a cookie refresh still keeps the tokens out of JSON.
+    const cookieRefreshAsksForBody = await handler(
+      httpEvent('POST', '/identity/refresh', {
+        body: {},
+        cookies: [`${REFRESH_COOKIE}=${encodeURIComponent(refreshFromCookie!)}`],
+        headers: { 'x-refresh-delivery': 'body' },
+      }),
+    );
+    expect(cookieRefreshAsksForBody.statusCode).toBe(200);
+    const cookieRefreshBody = JSON.parse(cookieRefreshAsksForBody.body ?? '');
+    expect(cookieRefreshBody).not.toHaveProperty('accessToken');
+    expect(cookieRefreshBody).not.toHaveProperty('refreshToken');
+    expect(cookieValue(cookieRefreshAsksForBody.cookies, ACCESS_COOKIE)).toBeTruthy();
 
     const native = await handler(
       httpEvent('POST', '/identity/register', {
         body: {
           email: `native-${randomUUID()}@example.com`,
           password,
-          displayName: 'Native User',
-          birthday: '2015-03-01',
+          firstName: 'Native',
+          lastName: 'User',
+          birthday: '2011-03-01',
         },
         headers: { 'x-refresh-delivery': 'body' },
       }),
     );
     expect(native.statusCode).toBe(201);
-    const nativeSession = JSON.parse(native.body ?? '') as { refreshToken: string };
+    const nativeSession = JSON.parse(native.body ?? '') as { accessToken: string; refreshToken: string };
     expect(nativeSession.refreshToken.length).toBeGreaterThan(10);
+    expect(nativeSession.accessToken.length).toBeGreaterThan(10);
+    expect(cookieValue(native.cookies, ACCESS_COOKIE)).toBeUndefined();
 
     const bodyRefresh = await handler(
       httpEvent('POST', '/identity/refresh', {
@@ -238,6 +292,11 @@ describe('identity handler (in-memory)', () => {
         (c: string) => c.startsWith(`${REFRESH_COOKIE}=`) && c.includes('Max-Age=0'),
       ),
     ).toBe(true);
+    expect(
+      loggedOut.cookies?.some(
+        (c: string) => c.startsWith(`${ACCESS_COOKIE}=`) && c.includes('Max-Age=0'),
+      ),
+    ).toBe(true);
   });
 
   it('returns invalid_birthday when age parsing fails after validation', async () => {
@@ -250,7 +309,8 @@ describe('identity handler (in-memory)', () => {
         body: {
           email: `birthday-${randomUUID()}@example.com`,
           password: 'Password1',
-          displayName: 'Test',
+          firstName: 'Test',
+          lastName: 'User',
           birthday: '1990-05-15',
         },
       }),
@@ -260,12 +320,29 @@ describe('identity handler (in-memory)', () => {
     birthdaySpy.mockRestore();
   });
 
+  it('refuses to register someone under 13', async () => {
+    const result = await handler(
+      httpEvent('POST', '/identity/register', {
+        body: {
+          email: `young-${randomUUID()}@example.com`,
+          password: 'Password1',
+          firstName: 'Young',
+          lastName: 'Player',
+          birthday: `${new Date().getUTCFullYear() - 10}-01-01`,
+        },
+      }),
+    );
+    expect(result.statusCode).toBe(400);
+    expect(JSON.parse(result.body ?? '')).toEqual({ error: 'under_minimum_age' });
+  });
+
   it('rejects duplicate email registration', async () => {
     const email = `dup-${randomUUID()}@example.com`;
     const body = {
       email,
       password: 'Password1',
-      displayName: 'First',
+      firstName: 'First',
+      lastName: 'User',
       birthday: '1990-05-15',
     };
     expect((await handler(httpEvent('POST', '/identity/register', { body }))).statusCode).toBe(
@@ -293,14 +370,15 @@ describe('identity handler (in-memory)', () => {
         body: {
           email,
           password: 'Password1',
-          displayName: 'Ada Player',
+          firstName: 'Ada',
+          lastName: 'Player',
           birthday: '1990-05-15',
         },
       }),
     );
-    const session = JSON.parse(registered.body ?? '') as {
-      accessToken: string;
-      user: { userId: string };
+    const session = {
+      ...(JSON.parse(registered.body ?? '') as { user: { userId: string } }),
+      accessToken: cookieValue(registered.cookies, ACCESS_COOKIE)!,
     };
     const photoKey = `uploads/${session.user.userId}/photo`;
 
@@ -357,14 +435,15 @@ describe('identity handler (in-memory)', () => {
         body: {
           email,
           password: 'Password1',
-          displayName: 'Ada Player',
+          firstName: 'Ada',
+          lastName: 'Player',
           birthday: '1990-05-15',
         },
       }),
     );
-    const session = JSON.parse(registered.body ?? '') as {
-      accessToken: string;
-      user: { userId: string };
+    const session = {
+      ...(JSON.parse(registered.body ?? '') as { user: { userId: string } }),
+      accessToken: cookieValue(registered.cookies, ACCESS_COOKIE)!,
     };
 
     const missing = await handler(httpEvent('POST', '/identity/socket-ticket'));

@@ -12,8 +12,15 @@ import {
 } from '@gameplan/client-session';
 import type {
   AcceptedInvite,
+  AddAlbumItemBody,
+  AlbumItem,
+  AlbumPage,
+  AlbumUploadBody,
+  AlbumUploadResponse,
   ApprovedJoinRequest,
   BillingInterval,
+  OauthProviders,
+  OrgDashboard,
   OrgDetail,
   OrgList,
   OrgSummary,
@@ -30,6 +37,7 @@ import type {
   MemberMedical,
   Preferences,
   UpdatePreferencesBody,
+  SupportRequestBody,
   TeamBilling,
   Charge,
   ChargeDetail,
@@ -37,6 +45,33 @@ import type {
   CreateChargeBody,
   Due,
   MyDues,
+  AttachPracticeFileBody,
+  CopyPracticePlanBody,
+  CreatePracticePlanBody,
+  PracticeAttachmentUploadBody,
+  PracticeLibraryEntry,
+  PracticeLibraryList,
+  PracticePlanLink,
+  PracticePlanLinkQuery,
+  PublishPracticePlanBody,
+  PutPracticePlanLinkBody,
+  CreateWaiverBody,
+  CreateWaiverFromTemplateBody,
+  CreateWaiverTemplateBody,
+  MyWaivers,
+  PracticePlan,
+  PracticePlanList,
+  UpdatePracticePlanBody,
+  SignWaiverBody,
+  UpdateWaiverBody,
+  UpdateWaiverTemplateBody,
+  Waiver,
+  WaiverDetail,
+  WaiverList,
+  WaiverPdfLink,
+  WaiverSignature,
+  WaiverTemplate,
+  WaiverTemplateList,
   PaymentAccount,
   PaymentRedirect,
   UpdateDueBody,
@@ -60,6 +95,7 @@ import type {
   InvitePreview,
   JoinRequestCreated,
   JoinRequestList,
+  MessageHistoryQuery,
   MessagePage,
   OauthExchangeResponse,
   PresignDownloadQuery,
@@ -80,7 +116,9 @@ import type {
   RsvpResponse,
   ScheduleList,
   SearchTeamDirectoryQuery,
+  SendInviteBody,
   SendMessageBody,
+  SentInvite,
   SocketTicket,
   TeamDirectoryPage,
   TeamInvite,
@@ -90,6 +128,8 @@ import type {
   TeamMemberList,
   TeamMemberProfile,
   TeamSummary,
+  TeammateMatch,
+  TeammateSearchResult,
   UpdateEventBody,
   UpdateFixtureBody,
   UpdatePositionsBody,
@@ -106,6 +146,21 @@ import {
 } from './refresh-store';
 
 type Listener = () => void;
+
+/**
+ * Thrown when the account cannot be deleted yet.
+ *
+ * The person owns an organization, or is the only admin of a team that still
+ * has members or pays for its own plan, and has to hand it over first.
+ */
+export class AccountDeletionBlocked extends Error {
+  constructor(
+    readonly ownedOrgs: readonly string[],
+    readonly soleAdminTeams: readonly string[],
+  ) {
+    super('account_deletion_blocked');
+  }
+}
 
 /** Fetch for API calls. Writes carry the body hash the function URLs require. */
 const apiFetch = withContentHash((input, init) => fetch(input, init));
@@ -214,6 +269,10 @@ export class ApiClient {
     return this.request('PATCH', '/identity/me/preferences', body);
   }
 
+  async sendSupportRequest(body: SupportRequestBody): Promise<void> {
+    await this.request('POST', '/identity/support', body);
+  }
+
   async updateProfile(input: UpdateProfileBody): Promise<UserProfile> {
     const profile = await this.request<UserProfile>('PATCH', '/identity/profile', input);
     this.session.setUser(profile);
@@ -237,6 +296,23 @@ export class ApiClient {
     if (context.userId !== undefined) params.set('userId', context.userId);
     if (context.teamId !== undefined) params.set('teamId', context.teamId);
     return this.request('GET', `/media/presign-download?${params}`);
+  }
+
+  async listAlbum(teamId: string, cursor?: string): Promise<AlbumPage> {
+    const params = cursor !== undefined ? `?${new URLSearchParams({ cursor })}` : '';
+    return this.request('GET', `/media/teams/${teamId}/album${params}`);
+  }
+
+  async presignAlbumUpload(teamId: string, body: AlbumUploadBody): Promise<AlbumUploadResponse> {
+    return this.request('POST', `/media/teams/${teamId}/album/uploads`, body);
+  }
+
+  async addAlbumItem(teamId: string, body: AddAlbumItemBody): Promise<AlbumItem> {
+    return this.request('POST', `/media/teams/${teamId}/album`, body);
+  }
+
+  async removeAlbumItem(teamId: string, itemId: string): Promise<void> {
+    await this.request('DELETE', `/media/teams/${teamId}/album/${itemId}`);
   }
 
   async completeProfile(input: CompleteProfileBody): Promise<void> {
@@ -305,6 +381,51 @@ export class ApiClient {
     await this.session.adopt(tokens);
     this.emit();
     return tokens;
+  }
+
+  /**
+   * Social sign-ins this deployment offers. Any failure shows none, which
+   * leaves the email sign-in, so the login screen still works offline.
+   *
+   * @returns Providers in the order the login screen shows them.
+   */
+  async oauthProviders(): Promise<OauthProviders['providers']> {
+    try {
+      const response = await apiFetch(`${config.apiBaseUrl}/identity/oauth/providers`, { credentials: 'omit' });
+      if (!response.ok) return [];
+      return ((await response.json()) as OauthProviders).providers;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Deletes the signed-in account, then forgets the session on this device.
+   *
+   * @throws {@link AccountDeletionBlocked} when something has to be handed over first.
+   */
+  async deleteAccount(): Promise<void> {
+    const response = await this.fetchAuthorized('DELETE', '/identity/me');
+    if (response.status === 409) {
+      const body = (await response.json().catch(() => ({}))) as {
+        error?: string;
+        ownedOrgs?: string[];
+        soleAdminTeams?: string[];
+      };
+      if (body.error === 'account_deletion_blocked') {
+        throw new AccountDeletionBlocked(body.ownedOrgs ?? [], body.soleAdminTeams ?? []);
+      }
+    }
+    if (!response.ok) throw new Error(await errorCode(response));
+    this.clearTeamContext();
+    this.setSessionHint(false);
+    try {
+      // The account is gone, so the revoke may fail; the local session still has to go.
+      await this.session.logout();
+    } catch {
+      // Already signed out on the server.
+    }
+    this.emit();
   }
 
   async logout(): Promise<void> {
@@ -383,6 +504,11 @@ export class ApiClient {
 
   async createInvite(teamId: string, role?: CreateInviteBody['role']): Promise<TeamInvite> {
     return this.request('POST', `/teams/${teamId}/invites`, role === undefined ? {} : { role });
+  }
+
+  /** GamePlan emails or texts the role's code from its own address or number. */
+  async sendInvite(teamId: string, body: SendInviteBody): Promise<SentInvite> {
+    return this.request('POST', `/teams/${teamId}/invites/send`, body);
   }
 
   async deleteInvite(teamId: string, role: TeamInvite['role']): Promise<void> {
@@ -567,6 +693,10 @@ export class ApiClient {
     return this.request('GET', `/orgs/${orgId}`);
   }
 
+  async getOrgDashboard(orgId: string): Promise<OrgDashboard> {
+    return this.request('GET', `/orgs/${orgId}/dashboard`);
+  }
+
   async renameOrg(orgId: string, name: string): Promise<OrgSummary> {
     return this.request('PATCH', `/orgs/${orgId}`, { name });
   }
@@ -649,6 +779,133 @@ export class ApiClient {
     return data.dues;
   }
 
+  async listPracticePlans(teamId: string): Promise<PracticePlanList['plans']> {
+    const data = await this.request<PracticePlanList>('GET', `/teams/${teamId}/practice-plans`);
+    return data.plans;
+  }
+
+  async createPracticePlan(teamId: string, body: CreatePracticePlanBody): Promise<PracticePlan> {
+    return this.request('POST', `/teams/${teamId}/practice-plans`, body);
+  }
+
+  async updatePracticePlan(teamId: string, planId: string, body: UpdatePracticePlanBody): Promise<PracticePlan> {
+    return this.request('PATCH', `/teams/${teamId}/practice-plans/${planId}`, body);
+  }
+
+  async deletePracticePlan(teamId: string, planId: string): Promise<void> {
+    await this.request('DELETE', `/teams/${teamId}/practice-plans/${planId}`);
+  }
+
+  async signPracticeAttachmentUpload(
+    teamId: string,
+    body: PracticeAttachmentUploadBody,
+  ): Promise<{ uploadUrl: string; objectKey: string }> {
+    return this.request('POST', `/media/teams/${teamId}/practice-plans/uploads`, body);
+  }
+
+  async attachPracticeFile(teamId: string, planId: string, body: AttachPracticeFileBody): Promise<PracticePlan> {
+    return this.request('PUT', `/media/teams/${teamId}/practice-plans/${planId}/attachment`, body);
+  }
+
+  async detachPracticeFile(teamId: string, planId: string): Promise<PracticePlan> {
+    return this.request('DELETE', `/media/teams/${teamId}/practice-plans/${planId}/attachment`);
+  }
+
+  async getPracticePlanLink(teamId: string, query: PracticePlanLinkQuery): Promise<PracticePlanLink> {
+    const params = new URLSearchParams({ eventId: query.eventId, occurrenceStartsAt: query.occurrenceStartsAt });
+    return this.request('GET', `/schedule/teams/${teamId}/practice-plan?${params}`);
+  }
+
+  async putPracticePlanLink(teamId: string, body: PutPracticePlanLinkBody): Promise<PracticePlanLink> {
+    return this.request('PUT', `/schedule/teams/${teamId}/practice-plan`, body);
+  }
+
+  async listTeamPracticeLibrary(teamId: string): Promise<PracticeLibraryList> {
+    return this.request('GET', `/teams/${teamId}/practice-library`);
+  }
+
+  async copyPracticePlan(teamId: string, body: CopyPracticePlanBody): Promise<PracticePlan> {
+    return this.request('POST', `/teams/${teamId}/practice-plans/from-library`, body);
+  }
+
+  async listOrgPracticeLibrary(orgId: string): Promise<PracticeLibraryList> {
+    return this.request('GET', `/orgs/${orgId}/practice-library`);
+  }
+
+  async publishPracticePlan(orgId: string, body: PublishPracticePlanBody): Promise<PracticeLibraryEntry> {
+    return this.request('POST', `/orgs/${orgId}/practice-library`, body);
+  }
+
+  async removePracticeLibraryEntry(orgId: string, entryId: string): Promise<void> {
+    await this.request('DELETE', `/orgs/${orgId}/practice-library/${entryId}`);
+  }
+
+  async listMyWaivers(): Promise<MyWaivers['waivers']> {
+    const data = await this.request<MyWaivers>('GET', '/teams/me/waivers');
+    return data.waivers;
+  }
+
+  async listWaivers(teamId: string): Promise<WaiverList['waivers']> {
+    const data = await this.request<WaiverList>('GET', `/teams/${teamId}/waivers`);
+    return data.waivers;
+  }
+
+  async createWaiver(teamId: string, body: CreateWaiverBody): Promise<Waiver> {
+    return this.request('POST', `/teams/${teamId}/waivers`, body);
+  }
+
+  async createWaiverFromTemplate(teamId: string, body: CreateWaiverFromTemplateBody): Promise<Waiver> {
+    return this.request('POST', `/teams/${teamId}/waivers/from-template`, body);
+  }
+
+  async listTeamWaiverTemplates(teamId: string): Promise<WaiverTemplateList> {
+    return this.request('GET', `/teams/${teamId}/waiver-templates`);
+  }
+
+  async getWaiver(teamId: string, waiverId: string): Promise<WaiverDetail> {
+    return this.request('GET', `/teams/${teamId}/waivers/${waiverId}`);
+  }
+
+  async updateWaiver(teamId: string, waiverId: string, body: UpdateWaiverBody): Promise<Waiver> {
+    return this.request('PATCH', `/teams/${teamId}/waivers/${waiverId}`, body);
+  }
+
+  async signWaiver(teamId: string, waiverId: string, memberId: string, body: SignWaiverBody): Promise<WaiverSignature> {
+    return this.request('POST', `/teams/${teamId}/waivers/${waiverId}/signatures/${memberId}`, body);
+  }
+
+  async getWaiverSignature(teamId: string, waiverId: string, memberId: string): Promise<WaiverSignature> {
+    return this.request('GET', `/teams/${teamId}/waivers/${waiverId}/signatures/${memberId}`);
+  }
+
+  async createWaiverPdfLink(teamId: string, waiverId: string, memberId: string): Promise<WaiverPdfLink> {
+    return this.request('POST', `/teams/${teamId}/waivers/${waiverId}/signatures/${memberId}/pdf-link`);
+  }
+
+  async recordPaperWaiver(teamId: string, waiverId: string, memberId: string, signerName: string): Promise<WaiverSignature> {
+    return this.request('PUT', `/teams/${teamId}/waivers/${waiverId}/signatures/${memberId}/paper`, { signerName });
+  }
+
+  async removePaperWaiver(teamId: string, waiverId: string, memberId: string): Promise<void> {
+    await this.request('DELETE', `/teams/${teamId}/waivers/${waiverId}/signatures/${memberId}/paper`);
+  }
+
+  async listOrgWaiverTemplates(orgId: string): Promise<WaiverTemplateList> {
+    return this.request('GET', `/orgs/${orgId}/waiver-templates`);
+  }
+
+  async createOrgWaiverTemplate(orgId: string, body: CreateWaiverTemplateBody): Promise<WaiverTemplate> {
+    return this.request('POST', `/orgs/${orgId}/waiver-templates`, body);
+  }
+
+  async updateOrgWaiverTemplate(orgId: string, templateId: string, body: UpdateWaiverTemplateBody): Promise<WaiverTemplate> {
+    return this.request('PATCH', `/orgs/${orgId}/waiver-templates/${templateId}`, body);
+  }
+
+  async deleteOrgWaiverTemplate(orgId: string, templateId: string): Promise<void> {
+    await this.request('DELETE', `/orgs/${orgId}/waiver-templates/${templateId}`);
+  }
+
   async createCheckout(teamId: string, chargeId: string, memberId: string): Promise<PaymentRedirect> {
     return this.request(
       'POST',
@@ -688,10 +945,10 @@ export class ApiClient {
     return body.chats;
   }
 
-  async searchChatUser(email: string): Promise<UserProfile> {
-    const params = new URLSearchParams({ email: email.trim() });
-    const body = await this.request<{ user: UserProfile }>('GET', `/chat/users/search?${params}`);
-    return body.user;
+  async searchTeammates(query: string): Promise<TeammateMatch[]> {
+    const params = new URLSearchParams({ q: query.trim() });
+    const body = await this.request<TeammateSearchResult>('GET', `/chat/users/search?${params}`);
+    return body.users;
   }
 
   async createPrivateChat(body: CreatePrivateChatBody): Promise<ChatSummary> {
@@ -702,8 +959,12 @@ export class ApiClient {
     return this.request('POST', '/chat/channels', { teamId, name });
   }
 
-  async listMessages(chatId: string): Promise<MessagePage> {
-    return this.request('GET', `/chat/${chatId}/messages`);
+  async listMessages(chatId: string, options: MessageHistoryQuery = {}): Promise<MessagePage> {
+    const params = new URLSearchParams();
+    if (options.limit !== undefined) params.set('limit', String(options.limit));
+    if (options.cursor !== undefined) params.set('cursor', options.cursor);
+    const qs = params.toString();
+    return this.request('GET', `/chat/${chatId}/messages${qs.length > 0 ? `?${qs}` : ''}`);
   }
 
   async sendMessage(

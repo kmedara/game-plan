@@ -3,7 +3,7 @@
  */
 
 export { z, type ZodType } from './zod.js';
-export { MAX_UPLOAD_BYTES } from './limits.js';
+export { MAX_ALBUM_VIDEO_BYTES, MAX_UPLOAD_BYTES } from './limits.js';
 export {
   DEFAULT_ROLE_PERMISSIONS,
   TEAM_PERMISSIONS,
@@ -56,6 +56,8 @@ export {
   oauthExchangeBodySchema,
   oauthExchangeResponseSchema,
   oauthNextSchema,
+  oauthProvidersSchema,
+  socialProviderSchema,
   sessionTokensSchema,
   socketTicketSchema,
   updateProfileBodySchema,
@@ -74,6 +76,8 @@ export {
   type OAuthExchangeBody,
   type OAuthExchangeResponse,
   type OAuthNext,
+  type OAuthProviders,
+  type SocialProvider,
   type SessionTokens,
   type SocketTicket,
   type UpdateProfileBody,
@@ -102,6 +106,9 @@ export {
   teamDirectoryPageSchema,
   teamInviteListSchema,
   teamInviteSchema,
+  sendInviteBodySchema,
+  sentInviteSchema,
+  INVITE_MESSAGE_LOCALES,
   teamListSchema,
   teamMemberListSchema,
   teamMemberProfileSchema,
@@ -130,6 +137,8 @@ export {
   type TeamDirectoryPage,
   type TeamInvite,
   type TeamInviteList,
+  type SendInviteBody,
+  type SentInvite,
   type TeamList,
   type TeamMember,
   type TeamMemberList,
@@ -213,6 +222,8 @@ export {
   messagePageSchema,
   searchUsersQuerySchema,
   sendMessageBodySchema,
+  teammateMatchSchema,
+  teammateSearchResultSchema,
   userSearchPolicySchema,
   type ChatList,
   type ChatMessage,
@@ -228,6 +239,8 @@ export {
   type MessagePage,
   type SearchUsersQuery,
   type SendMessageBody,
+  type TeammateMatch,
+  type TeammateSearchResult,
   type UserSearchPolicy,
 } from './chat.js';
 
@@ -249,6 +262,27 @@ export {
 } from './media.js';
 
 export {
+  ALBUM_ITEM_KINDS,
+  UPLOAD_VIDEO_TYPES,
+  addAlbumItemBodySchema,
+  albumContentTypeSchema,
+  albumItemKindSchema,
+  albumItemSchema,
+  albumListQuerySchema,
+  albumPageSchema,
+  albumUploadBodySchema,
+  albumUploadResponseSchema,
+  type AddAlbumItemBody,
+  type AlbumContentType,
+  type AlbumItem,
+  type AlbumItemKind,
+  type AlbumListQuery,
+  type AlbumPage,
+  type AlbumUploadBody,
+  type AlbumUploadResponse,
+} from './album.js';
+
+export {
   placeDetailsSchema,
   placeSuggestionSchema,
   placesAutocompleteQuerySchema,
@@ -265,7 +299,7 @@ export {
   type PlacesReverseQuery,
 } from './places.js';
 
-export { displayNameSchema, type DisplayName } from './display-name.js';
+export { displayNameSchema, personNameSchema, type DisplayName } from './display-name.js';
 export { timeZoneSchema, type TimeZone } from './time.js';
 export { fanoutJobSchema, type FanoutJob } from './fanout.js';
 
@@ -342,6 +376,8 @@ export {
   type UpdatePreferencesBody,
 } from './preferences.js';
 
+export { supportRequestBodySchema, type SupportRequestBody } from './support.js';
+
 export {
   MAX_EMERGENCY_CONTACTS,
   emergencyContactSchema,
@@ -377,12 +413,18 @@ export {
 
 export {
   MAX_ORG_ADMINS,
+  MAX_ORG_DASHBOARD_GAMES,
   MAX_ORG_TEAMS,
+  ORG_DASHBOARD_DAYS,
   ORG_INCLUDED_TEAMS,
   addOrgAdminBodySchema,
   createOrgBodySchema,
   orgAnnouncementBodySchema,
   orgCheckoutBodySchema,
+  orgDashboardGameSchema,
+  orgDashboardSchema,
+  orgDashboardTeamSchema,
+  orgDashboardWaiverSchema,
   orgDetailSchema,
   orgListSchema,
   orgSummarySchema,
@@ -393,6 +435,10 @@ export {
   type CreateOrgBody,
   type OrgAnnouncementBody,
   type OrgCheckoutBody,
+  type OrgDashboard,
+  type OrgDashboardGame,
+  type OrgDashboardTeam,
+  type OrgDashboardWaiver,
   type OrgDetail,
   type OrgList,
   type OrgSummary,
@@ -400,3 +446,94 @@ export {
   type TeamOrgStatus,
   type UpdateOrgBody,
 } from './orgs.js';
+
+export {
+  MAX_ORG_WAIVER_TEMPLATES,
+  MAX_TEAM_WAIVERS,
+  MAX_WAIVER_BODY_CHARS,
+  WAIVER_MEMBER_STATUSES,
+  WAIVER_SIGNATURE_METHODS,
+  WAIVER_SIGNER_RELATIONSHIPS,
+  createWaiverBodySchema,
+  createWaiverFromTemplateBodySchema,
+  createWaiverTemplateBodySchema,
+  myWaiverSchema,
+  myWaiversSchema,
+  recordPaperWaiverBodySchema,
+  signWaiverBodySchema,
+  updateWaiverBodySchema,
+  updateWaiverTemplateBodySchema,
+  waiverDetailSchema,
+  waiverListSchema,
+  waiverMemberSchema,
+  waiverMemberStatusSchema,
+  waiverPdfLinkSchema,
+  waiverSchema,
+  waiverSignatureMethodSchema,
+  waiverSignatureSchema,
+  waiverSignerRelationshipSchema,
+  waiverTemplateListSchema,
+  waiverTemplateSchema,
+  waiverTotalsSchema,
+  type CreateWaiverBody,
+  type CreateWaiverFromTemplateBody,
+  type CreateWaiverTemplateBody,
+  type MyWaiver,
+  type MyWaivers,
+  type RecordPaperWaiverBody,
+  type SignWaiverBody,
+  type UpdateWaiverBody,
+  type UpdateWaiverTemplateBody,
+  type Waiver,
+  type WaiverDetail,
+  type WaiverList,
+  type WaiverMember,
+  type WaiverMemberStatus,
+  type WaiverPdfLink,
+  type WaiverSignature,
+  type WaiverSignatureMethod,
+  type WaiverSignerRelationship,
+  type WaiverTemplate,
+  type WaiverTemplateList,
+  type WaiverTotals,
+} from './waivers.js';
+
+export {
+  MAX_ORG_PRACTICE_LIBRARY,
+  MAX_PRACTICE_ATTACHMENT_BYTES,
+  MAX_PRACTICE_ATTACHMENT_NAME_CHARS,
+  MAX_PRACTICE_PLAN_MINUTES,
+  MAX_PRACTICE_PLAN_NOTES_CHARS,
+  MAX_PRACTICE_PLAN_TITLE_CHARS,
+  PRACTICE_ATTACHMENT_CONTENT_TYPES,
+  attachPracticeFileBodySchema,
+  copyPracticePlanBodySchema,
+  createPracticePlanBodySchema,
+  practiceAttachmentContentTypeSchema,
+  practiceAttachmentUploadBodySchema,
+  practiceLibraryEntrySchema,
+  practiceLibraryListSchema,
+  practicePlanAttachmentSchema,
+  practicePlanLinkQuerySchema,
+  practicePlanLinkSchema,
+  practicePlanListSchema,
+  practicePlanSchema,
+  publishPracticePlanBodySchema,
+  putPracticePlanLinkBodySchema,
+  updatePracticePlanBodySchema,
+  type AttachPracticeFileBody,
+  type CopyPracticePlanBody,
+  type CreatePracticePlanBody,
+  type PracticeAttachmentContentType,
+  type PracticeAttachmentUploadBody,
+  type PracticeLibraryEntry,
+  type PracticeLibraryList,
+  type PracticePlan,
+  type PracticePlanAttachment,
+  type PracticePlanLink,
+  type PracticePlanLinkQuery,
+  type PracticePlanList,
+  type PublishPracticePlanBody,
+  type PutPracticePlanLinkBody,
+  type UpdatePracticePlanBody,
+} from './practice-plans.js';

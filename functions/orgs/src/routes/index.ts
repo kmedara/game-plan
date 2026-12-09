@@ -10,6 +10,7 @@ import {
   handleGetOrg,
   handleInviteTeam,
   handleListOrgs,
+  handleOrgDashboard,
   handleRemoveOrgAdmin,
   handleUpdateOrg,
 } from './orgs.js';
@@ -19,8 +20,26 @@ import {
   handleRemoveOrgTeam,
   handleTeamOrgStatus,
 } from './teams.js';
+import {
+  handleCreateWaiverTemplate,
+  handleDeleteWaiverTemplate,
+  handleListWaiverTemplates,
+  handleUpdateWaiverTemplate,
+} from './waiver-templates.js';
+import {
+  handleListPracticeLibrary,
+  handlePublishPracticePlan,
+  handleRemovePracticeLibraryEntry,
+} from './practice-library.js';
 
 export {
+  handleListPracticeLibrary,
+  handlePublishPracticePlan,
+  handleRemovePracticeLibraryEntry,
+  handleCreateWaiverTemplate,
+  handleDeleteWaiverTemplate,
+  handleListWaiverTemplates,
+  handleUpdateWaiverTemplate,
   handleAcceptOrgInvite,
   handleAddOrgAdmin,
   handleAnnounce,
@@ -29,6 +48,7 @@ export {
   handleGetOrg,
   handleInviteTeam,
   handleListOrgs,
+  handleOrgDashboard,
   handleRemoveOrgAdmin,
   handleRemoveOrgTeam,
   handleTeamOrgStatus,
@@ -41,6 +61,7 @@ export const httpRoutes: readonly HttpRoute[] = [
   handleCreateOrg,
   handleTeamOrgStatus,
   handleGetOrg,
+  handleOrgDashboard,
   handleUpdateOrg,
   handleAddOrgAdmin,
   handleRemoveOrgAdmin,
@@ -49,4 +70,11 @@ export const httpRoutes: readonly HttpRoute[] = [
   handleAcceptOrgInvite,
   handleDeclineOrgInvite,
   handleAnnounce,
+  handleListWaiverTemplates,
+  handleCreateWaiverTemplate,
+  handleUpdateWaiverTemplate,
+  handleDeleteWaiverTemplate,
+  handleListPracticeLibrary,
+  handlePublishPracticePlan,
+  handleRemovePracticeLibraryEntry,
 ];

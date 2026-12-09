@@ -2,7 +2,7 @@
  * Unit tests for DynamoDB access helpers.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TABLE_NAME } from '../names.js';
 import { TABLE_PK, TABLE_SK } from './keys.js';
 
@@ -14,6 +14,7 @@ vi.mock('./client.js', () => ({
 }));
 
 const {
+  batchGetItems,
   decodeCursor,
   encodeCursor,
   deleteItem,
@@ -70,6 +71,80 @@ describe('dynamo access', () => {
     mockSend.mockResolvedValueOnce({});
 
     await expect(getItem('USER#u1', 'PROFILE')).resolves.toBeUndefined();
+  });
+
+  it('reads consistently only when asked', async () => {
+    mockSend.mockResolvedValue({ Items: [] });
+
+    await getItem('USER#u1', 'PROFILE');
+    await getItem('USER#u1', 'PROFILE', { consistent: true });
+    await queryBySkPrefix('USER#u1', 'DEVICE#', { consistent: true });
+
+    expect(mockSend.mock.calls[0][0].input.ConsistentRead).toBeUndefined();
+    expect(mockSend.mock.calls[1][0].input.ConsistentRead).toBe(true);
+    expect(mockSend.mock.calls[2][0].input.ConsistentRead).toBe(true);
+  });
+
+  describe('batchGetItems', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('reads 100 keys per call and returns what exists', async () => {
+      const keys = Array.from({ length: 150 }, (_, index) => ({ pk: `USER#u${index}`, sk: 'DEVICES' }));
+      mockSend
+        .mockResolvedValueOnce({ Responses: { [TABLE_NAME]: [{ PK: 'USER#u0' }] } })
+        .mockResolvedValueOnce({ Responses: { [TABLE_NAME]: [{ PK: 'USER#u120' }] } });
+
+      await expect(batchGetItems(keys)).resolves.toEqual([{ PK: 'USER#u0' }, { PK: 'USER#u120' }]);
+
+      expect(mockSend).toHaveBeenCalledTimes(2);
+      expect(mockSend.mock.calls[0][0].input.RequestItems[TABLE_NAME].Keys).toHaveLength(100);
+      expect(mockSend.mock.calls[1][0].input.RequestItems[TABLE_NAME].Keys).toHaveLength(50);
+      expect(mockSend.mock.calls[0][0].input.RequestItems[TABLE_NAME].Keys[0]).toEqual({
+        [TABLE_PK]: 'USER#u0',
+        [TABLE_SK]: 'DEVICES',
+      });
+    });
+
+    it('retries only the keys DynamoDB left unprocessed', async () => {
+      vi.useFakeTimers();
+      const unprocessed = { [TABLE_PK]: 'USER#u2', [TABLE_SK]: 'DEVICES' };
+      mockSend
+        .mockResolvedValueOnce({
+          Responses: { [TABLE_NAME]: [{ PK: 'USER#u1' }] },
+          UnprocessedKeys: { [TABLE_NAME]: { Keys: [unprocessed] } },
+        })
+        .mockResolvedValueOnce({ Responses: { [TABLE_NAME]: [{ PK: 'USER#u2' }] } });
+
+      const read = batchGetItems([
+        { pk: 'USER#u1', sk: 'DEVICES' },
+        { pk: 'USER#u2', sk: 'DEVICES' },
+      ]);
+      await vi.runAllTimersAsync();
+
+      await expect(read).resolves.toEqual([{ PK: 'USER#u1' }, { PK: 'USER#u2' }]);
+      expect(mockSend.mock.calls[1][0].input.RequestItems[TABLE_NAME].Keys).toEqual([unprocessed]);
+    });
+
+    it('fails when keys stay unprocessed after every round', async () => {
+      vi.useFakeTimers();
+      mockSend.mockResolvedValue({
+        UnprocessedKeys: { [TABLE_NAME]: { Keys: [{ [TABLE_PK]: 'USER#u1', [TABLE_SK]: 'DEVICES' }] } },
+      });
+
+      const read = batchGetItems([{ pk: 'USER#u1', sk: 'DEVICES' }]);
+      const outcome = expect(read).rejects.toThrow('batch_get_unprocessed');
+      await vi.runAllTimersAsync();
+
+      await outcome;
+      expect(mockSend).toHaveBeenCalledTimes(5);
+    });
+
+    it('makes no call for an empty key list', async () => {
+      await expect(batchGetItems([])).resolves.toEqual([]);
+      expect(mockSend).not.toHaveBeenCalled();
+    });
   });
 
   it('puts an item without a condition', async () => {

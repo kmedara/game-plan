@@ -110,8 +110,8 @@ for (const area of AREAS) {
   if (area === 'fanout') {
     env.WEBSOCKET_CALLBACK_URL =
       process.env.WEBSOCKET_CALLBACK_URL ?? `http://127.0.0.1:${areaPort('socket')}`;
-    // A throttled slice is posted back here when the queue is not running.
-    if ((process.env.FANOUT_QUEUE_URL ?? '').length === 0) {
+    // Slices, throttle retries, and push handoffs post back here when the stage queues are not running.
+    if ((process.env.FANOUT_SOCKET_QUEUE_URL ?? '').length === 0) {
       env.FANOUT_DELIVER_URL =
         process.env.FANOUT_DELIVER_URL ??
         `http://127.0.0.1:${areaPort('fanout')}/fanout/deliver`;
@@ -158,6 +158,7 @@ reminderTimer = setInterval(() => {
     import('../../functions/payments/src/reminders.js').then((mod) =>
       mod.runDuePaymentReminders(new Date()),
     ),
+    import('../../functions/teams/src/waiver-reminders.js').then((mod) => mod.runDueWaiverReminders(new Date())),
   ])
     .catch((error: unknown) => {
       console.warn(

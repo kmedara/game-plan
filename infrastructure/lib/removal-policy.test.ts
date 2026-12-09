@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { GamePlanPlatform } from './gameplan-stack';
 
 describe('stateful resources', () => {
-  it('retains the user pool, table, and media bucket, and never empties the bucket', () => {
+  it('retains the user pool, table, media bucket, and Terraform state bucket, and never empties a bucket', () => {
     const app = new cdk.App();
     const platform = new GamePlanPlatform(app, 'GamePlanPlatform', {
       corsOrigin: 'https://staging.example.com',
@@ -25,5 +25,20 @@ describe('stateful resources', () => {
       }
     }
     expect(Object.keys(template.findResources('Custom::S3AutoDeleteObjects'))).toEqual([]);
+
+    const tables = Object.values(template.findResources('AWS::DynamoDB::Table'));
+    expect(tables).toHaveLength(1);
+    const table = tables[0]?.Properties as {
+      ContributorInsightsSpecification?: { Enabled: boolean; Mode: string };
+      GlobalSecondaryIndexes?: Array<{
+        ContributorInsightsSpecification?: { Enabled: boolean; Mode: string };
+      }>;
+    };
+    const insights = { Enabled: true, Mode: 'ACCESSED_AND_THROTTLED_KEYS' };
+    expect(table.ContributorInsightsSpecification).toEqual(insights);
+    expect(table.GlobalSecondaryIndexes).toHaveLength(2);
+    for (const index of table.GlobalSecondaryIndexes ?? []) {
+      expect(index.ContributorInsightsSpecification).toEqual(insights);
+    }
   });
 });

@@ -6,17 +6,24 @@ import type { APIGatewayProxyStructuredResultV2 } from "aws-lambda";
 import {
   buildAuthorizeUrl,
   buildLogoutUrl,
+  clearAccessSetCookie,
   clearRefreshSetCookie,
+  configuredSocialProviders,
   exchangeAuthorizationCode,
   generateOAuthState,
   generatePkcePair,
+  getIdentityProvider,
   getProfile,
+  profileNeedsCompletion,
   putProfile,
   readOAuthIdClaims,
+  REFRESH_COOKIE,
   refreshSetCookie,
+  requestedSocialProvider,
 } from "../../../lib/auth/index.js";
-import { readCookie, redirect } from "../../../lib/http.js";
-import type { UserProfile } from "@gameplan/types";
+import { json, readCookie, redirect } from "../../../lib/http.js";
+import { clientOrigin } from "../../../lib/client-origin.js";
+import type { OauthProviders, UserProfile } from "@gameplan/types";
 import { errorMessage, functionArea, logError } from "../../../lib/log.js";
 import { issueOAuthHandoff } from "../../../lib/oauth-handoff.js";
 import { route } from "../../../lib/pipeline.js";
@@ -37,21 +44,33 @@ import {
  * @returns A safe absolute URL on the client origin.
  */
 const resolveReturnTo = (raw: string | undefined): string => {
-  const clientOrigin = (
-    process.env.CLIENT_ORIGIN ?? "http://localhost:4200"
-  ).replace(/\/+$/u, "");
-  if (raw === undefined || raw.length === 0) return `${clientOrigin}/schedule`;
+  const origin = clientOrigin();
+  if (raw === undefined || raw.length === 0) return `${origin}/schedule`;
   try {
     const url = new URL(raw);
-    if (url.origin !== clientOrigin) return `${clientOrigin}/schedule`;
+    if (url.origin !== origin) return `${origin}/schedule`;
     return url.toString();
   } catch {
-    return `${clientOrigin}/schedule`;
+    return `${origin}/schedule`;
   }
 };
 
 /**
+ * Handles `GET /identity/oauth/providers`.
+ *
+ * Public: the login screen asks before anyone is signed in.
+ *
+ * @returns The social sign-ins this deployment offers.
+ */
+export const handleOAuthProviders = route("GET", "/identity/oauth/providers", async () =>
+  json(200, { providers: configuredSocialProviders() } satisfies OauthProviders),
+);
+
+/**
  * Handles `GET /identity/oauth/login`.
+ *
+ * `provider` sends the browser straight to Apple or Google instead of the
+ * Managed login page. An unknown or unconfigured provider falls back to that page.
  *
  * @param event - The HTTP API event.
  * @returns A redirect to Cognito Hosted UI.
@@ -59,9 +78,10 @@ const resolveReturnTo = (raw: string | undefined): string => {
 export const handleOAuthLogin = route("GET", "/identity/oauth/login", async ({ event }) => {
   const native = event.queryStringParameters?.delivery === "native";
   const returnTo = resolveReturnTo(event.queryStringParameters?.returnTo);
+  const provider = requestedSocialProvider(event.queryStringParameters?.provider);
   const state = generateOAuthState();
   const { verifier, challenge } = generatePkcePair();
-  const location = buildAuthorizeUrl({ state, challenge });
+  const location = buildAuthorizeUrl({ state, challenge, provider });
   return redirect(location, [
     ...oauthSetCookie(OAUTH_STATE_COOKIE, state),
     ...oauthSetCookie(OAUTH_VERIFIER_COOKIE, verifier),
@@ -79,9 +99,7 @@ export const handleOAuthLogin = route("GET", "/identity/oauth/login", async ({ e
 export const handleOAuthCallback = route("GET", "/identity/oauth/callback", async ({
   event,
 }) => {
-  const clientOrigin = (
-    process.env.CLIENT_ORIGIN ?? "http://localhost:4200"
-  ).replace(/\/+$/u, "");
+  const origin = clientOrigin();
   const clearHandshake = [
     ...oauthClearCookie(OAUTH_STATE_COOKIE),
     ...oauthClearCookie(OAUTH_VERIFIER_COOKIE),
@@ -105,7 +123,7 @@ export const handleOAuthCallback = route("GET", "/identity/oauth/callback", asyn
   if (error) {
     if (native) return nativeError(error);
     return redirect(
-      `${clientOrigin}/login?error=${encodeURIComponent(error)}`,
+      `${origin}/login?error=${encodeURIComponent(error)}`,
       clearHandshake,
     );
   }
@@ -119,7 +137,7 @@ export const handleOAuthCallback = route("GET", "/identity/oauth/callback", asyn
   ) {
     if (native) return nativeError("invalid_state");
     return redirect(
-      `${clientOrigin}/login?error=invalid_state`,
+      `${origin}/login?error=invalid_state`,
       clearHandshake,
     );
   }
@@ -138,15 +156,15 @@ export const handleOAuthCallback = route("GET", "/identity/oauth/callback", asyn
       });
     }
     const needsProfile =
-      profile === undefined || profile.birthday === undefined;
+      profile === undefined || profileNeedsCompletion(profile);
     const destination = needsProfile
-      ? `${clientOrigin}/complete-profile`
+      ? `${origin}/complete-profile`
       : returnTo;
 
     if (tokens.refreshToken === undefined) {
       if (native) return nativeError("missing_refresh_token");
       return redirect(
-        `${clientOrigin}/login?error=missing_refresh_token`,
+        `${origin}/login?error=missing_refresh_token`,
         clearHandshake,
       );
     }
@@ -175,7 +193,7 @@ export const handleOAuthCallback = route("GET", "/identity/oauth/callback", asyn
     });
     if (native) return nativeError("sign_in_failed");
     return redirect(
-      `${clientOrigin}/login?error=sign_in_failed`,
+      `${origin}/login?error=sign_in_failed`,
       clearHandshake,
     );
   }
@@ -184,15 +202,23 @@ export const handleOAuthCallback = route("GET", "/identity/oauth/callback", asyn
 /**
  * Handles `GET /identity/oauth/logout`.
  *
+ * Revokes the refresh token and clears both session cookies, like
+ * `POST /identity/logout`, before the Hosted UI ends its own session.
+ *
  * @param event - The HTTP API event.
- * @returns A redirect that clears the session cookie and sends the browser to Cognito Hosted UI.
+ * @returns A redirect that clears the session cookies and sends the browser to Cognito Hosted UI.
  */
 export const handleOAuthLogout = route("GET", "/identity/oauth/logout", async ({ event }) => {
   const returnTo = resolveReturnTo(
     event.queryStringParameters?.returnTo ??
-      `${(process.env.CLIENT_ORIGIN ?? "http://localhost:4200").replace(/\/+$/u, "")}/login`,
+      `${clientOrigin()}/login`,
   );
-  const clear = clearRefreshSetCookie();
+  const clear = [...clearRefreshSetCookie(), clearAccessSetCookie()];
+  try {
+    await getIdentityProvider().logout(readCookie(event, REFRESH_COOKIE));
+  } catch {
+    // Best-effort revoke.
+  }
 
   try {
     return redirect(buildLogoutUrl(returnTo), clear);
@@ -204,19 +230,17 @@ export const handleOAuthLogout = route("GET", "/identity/oauth/logout", async ({
 /**
  * Builds a pending-profile payload for authenticated callers without a birthday.
  *
+ * The display name is one word, as for a new profile in the callback, so the
+ * profile form does not split it into a first and last name.
+ *
  * @param userId - Cognito `sub`.
  * @param email - Email from the token when present.
- * @param displayName - Display name hint from the token when present.
  * @returns A profile-shaped object marked incomplete.
  */
-export const pendingProfile = (
-  userId: string,
-  email: string | undefined,
-  displayName: string | undefined,
-): UserProfile => ({
+export const pendingProfile = (userId: string, email: string | undefined): UserProfile => ({
   userId,
   email: email ?? `${userId}@users.local`,
-  displayName: displayName ?? "New user",
+  displayName: email?.split("@")[0] || "Player",
   accountKind: "adult",
   needsProfileCompletion: true,
 });

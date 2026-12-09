@@ -21,6 +21,7 @@ import {
   removeOrgAdmin,
   renameOrg,
 } from '../orgs-store.js';
+import { orgDashboard } from '../dashboard.js';
 import { withOrgsErrors } from './errors.js';
 
 /** `GET /orgs` — organizations the caller administers. */
@@ -41,6 +42,11 @@ export const handleCreateOrg = route(
 /** `GET /orgs/:orgId` — teams, admins, and plan. */
 export const handleGetOrg = route('GET', '/orgs/:orgId', withOrgsErrors(), requireUser(), async ({ orgId, user }) =>
   json(200, await orgDetail(orgId, user.userId)),
+);
+
+/** `GET /orgs/:orgId/dashboard` — staff, unsigned waivers, and upcoming games. Needs the organization plan. */
+export const handleOrgDashboard = route('GET', '/orgs/:orgId/dashboard', withOrgsErrors(), requireUser(), async ({ orgId, user }) =>
+  json(200, await orgDashboard({ orgId, userId: user.userId })),
 );
 
 /** `PATCH /orgs/:orgId` — rename. */

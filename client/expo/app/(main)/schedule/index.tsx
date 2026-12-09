@@ -42,10 +42,11 @@ import {
 } from '@/src/queries/schedule';
 import { useApp, useBrandTeam } from '@/src/state';
 import { useTeamsWithPermission } from '@/src/team-access';
-import { colors, EVENT_TYPE_COLORS } from '@/src/theme';
+import { brandColors, colors, EVENT_TYPE_COLORS } from '@/src/theme';
 import { Button, ErrorText } from '@/src/ui';
 import { AddEvent } from '@/src/schedule/add-event';
 import { EventDetail } from '@/src/schedule/event-detail';
+import { eventLabel } from '@/src/schedule/event-label';
 import { EventRow } from '@/src/schedule/event-row';
 import { ScopeChoice } from '@/src/schedule/scope-choice';
 
@@ -179,8 +180,8 @@ export default function ScheduleScreen() {
           );
         })}
       </View>
-      <Text className="mb-2 text-lg font-semibold text-ink">{dayTitle(selected, zone, appLocale)}</Text>
-      {dayEvents.length === 0 ? <Text className="mb-3 text-muted">{t('schedule.nothingScheduled')}</Text> : null}
+      <Text className="mb-2 text-xl font-semibold text-ink">{dayTitle(selected, zone, appLocale)}</Text>
+      {dayEvents.length === 0 ? <Text className="mb-3 text-base text-muted">{t('schedule.nothingScheduled')}</Text> : null}
       {dayEvents.map((item) => {
         const eventTeam = teams.find((team) => team.teamId === item.teamId);
         return (
@@ -188,9 +189,8 @@ export default function ScheduleScreen() {
             key={`${item.teamId}-${item.eventId}-${item.startsAt}`}
             item={item}
             zone={zone}
+            teamColor={brandColors(eventTeam?.theme).primary}
             teamName={singleTeam ? undefined : eventTeam?.name}
-            logoKey={singleTeam ? undefined : eventTeam?.theme?.logoKey}
-            logoName={eventTeam?.name}
             userId={api.user?.userId}
             canManage={manageable.some((team) => team.teamId === item.teamId)}
             canDelete={manageable.some((team) => team.teamId === item.teamId) && item.fixtureId === undefined}
@@ -242,7 +242,7 @@ export default function ScheduleScreen() {
       ) : null}
       <Sheet
         visible={viewing !== undefined}
-        title={viewing?.title ?? t('schedule.addEvent')}
+        title={viewing === undefined ? t('schedule.addEvent') : eventLabel(t, viewing)}
         closeLabel={t('common.close')}
         onClose={() => setViewingKey(undefined)}
       >
@@ -310,7 +310,6 @@ export default function ScheduleScreen() {
                 teamId: addingTeamId,
                 body: {
                   ...rest,
-                  title: rest.title ?? '',
                   eventType: rest.eventType ?? 'practice',
                   startsAt,
                   ...(endsAt !== undefined && endsAt !== null ? { endsAt } : {}),

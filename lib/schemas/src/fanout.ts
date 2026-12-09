@@ -46,8 +46,14 @@ export const fanoutJobSchema = z.discriminatedUnion('type', [
       teamId: z.string().min(1),
       eventId: z.string().min(1),
       title: z.string().min(1).max(200),
+      /** The one occurrence that moved, as it was; absent when the whole series moved. */
       occurrenceStartsAt: z.string().datetime().optional(),
-      change: z.enum(['time', 'location', 'both']),
+      /** `canceled` is one occurrence taken off the schedule. */
+      change: z.enum(['time', 'location', 'both', 'canceled']),
+      /** The new start, when the time changed. */
+      startsAt: z.string().datetime().optional(),
+      /** The new place, when the location changed. */
+      location: z.string().max(500).optional(),
       ...retryFields,
     })
     .strict(),
@@ -119,6 +125,22 @@ export const fanoutJobSchema = z.discriminatedUnion('type', [
       currency: chargeCurrencySchema,
       dueDate: z.string().min(1),
       kind: z.enum(['upcoming', 'due', 'overdue']),
+      /** Children the recipients pay or sign for; absent when it is their own. */
+      memberNames: z.array(z.string().min(1).max(120)).max(20).optional(),
+      userIds: userIdsSchema,
+      attempt: retryFields.attempt,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('waiver_reminder'),
+      teamId: z.string().min(1),
+      waiverId: z.string().min(1),
+      title: z.string().min(1).max(200),
+      dueDate: z.string().min(1),
+      kind: z.enum(['upcoming', 'due', 'overdue']),
+      /** Children the recipients pay or sign for; absent when it is their own. */
+      memberNames: z.array(z.string().min(1).max(120)).max(20).optional(),
       userIds: userIdsSchema,
       attempt: retryFields.attempt,
     })

@@ -18,6 +18,7 @@ import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as logs from 'aws-cdk-lib/aws-logs';
 import * as sns from 'aws-cdk-lib/aws-sns';
+import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import type * as s3 from 'aws-cdk-lib/aws-s3';
 import { Construct } from 'constructs';
@@ -26,6 +27,7 @@ import {
   CHAT_PREFIX,
   DIRECTORY_KEY,
   FEED_PREFIX,
+  FIXTURE_PREFIX,
   HANDOFF_PREFIX,
   INVITE_PREFIX,
   ORG_PREFIX,
@@ -36,9 +38,12 @@ import {
   TEAM_PREFIX,
   TICKET_PREFIX,
   USER_PREFIX,
+  WAIVER_REMINDERS_KEY,
   grantPartitions,
 } from './table-access';
 import { areaEntry, createAreaFunctions, createFunction } from './functions';
+import { restrictFunctionUrlToSourceIps } from './lambda-url-policy';
+import { stripeWebhookSourceCidrs } from './stripe-webhook-ips';
 
 /** Inputs the API construct needs from the auth, database, and storage constructs. */
 export type ApiProps = {
@@ -50,6 +55,8 @@ export type ApiProps = {
   hostedUiDomain: string;
   /** Absolute OAuth callback URL for the identity BFF. */
   authCallbackUrl: string;
+  /** Social providers on the user pool, which identity lists for the login screen. */
+  socialProviders?: readonly string[];
   /** Single-table DynamoDB resource for user, team, schedule, and chat data. */
   table: dynamodb.Table;
   /** Private bucket that stores message file bytes. */
@@ -63,6 +70,22 @@ export type ApiProps = {
    * Without it, downloads stay on presigned S3 URLs.
    */
   mediaSigningPublicKey?: string;
+  /**
+   * Website hostname verified in SES. The teams function emails invites from
+   * `invites@` this host. Without it, the app opens the person's own mail app.
+   */
+  inviteEmailDomain?: string;
+  /**
+   * ARN of the registered toll-free number that texts invites. Without it, the
+   * app opens the person's own messages app.
+   */
+  smsOriginationIdentity?: string;
+  /**
+   * Inbox that receives the app's support form. The identity function sends to
+   * it from `support@` {@link inviteEmailDomain}. Without both, the app opens
+   * the person's own mail app.
+   */
+  supportEmail?: string;
 };
 
 /**
@@ -249,6 +272,11 @@ export class Api extends Construct {
 
     const apiLoggingAccount = ensureApiGatewayLoggingRole(this);
 
+    // Producers publish each fan-out job once. The socket queue takes every job;
+    // the push queue takes only jobs that always push. The socket stage hands the
+    // push queue the rest, for recipients it could not reach.
+    const fanoutTopic = new sns.Topic(this, 'FanoutTopic', { topicName: 'gameplan-fanout' });
+
     const deadLetter = new sqs.Queue(this, 'FanoutDeadLetter', {
       queueName: 'gameplan-fanout-dlq',
       retentionPeriod: cdk.Duration.days(14),
@@ -256,30 +284,68 @@ export class Api extends Construct {
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
-    const queue = new sqs.Queue(this, 'FanoutQueue', {
-      queueName: 'gameplan-fanout',
-      visibilityTimeout: cdk.Duration.seconds(60),
+    const socketQueue = new sqs.Queue(this, 'FanoutSocketQueue', {
+      queueName: 'gameplan-fanout-socket',
+      // Six times the 29-second function timeout, as AWS recommends for Lambda consumers.
+      visibilityTimeout: cdk.Duration.seconds(180),
       encryption: sqs.QueueEncryption.SQS_MANAGED,
       deadLetterQueue: { queue: deadLetter, maxReceiveCount: 5 },
       removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
 
-    const pushTopic = new sns.Topic(this, 'PushTopic', {
-      topicName: 'gameplan-push',
+    const pushDeadLetter = new sqs.Queue(this, 'FanoutPushDeadLetter', {
+      queueName: 'gameplan-fanout-push-dlq',
+      retentionPeriod: cdk.Duration.days(14),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
     });
+
+    const pushQueue = new sqs.Queue(this, 'FanoutPushQueue', {
+      queueName: 'gameplan-fanout-push',
+      visibilityTimeout: cdk.Duration.seconds(180),
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      deadLetterQueue: { queue: pushDeadLetter, maxReceiveCount: 5 },
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    // Raw delivery keeps the SQS body the job JSON, the same shape a direct enqueue sends.
+    fanoutTopic.addSubscription(new subscriptions.SqsSubscription(socketQueue, { rawMessageDelivery: true }));
+    fanoutTopic.addSubscription(
+      new subscriptions.SqsSubscription(pushQueue, {
+        rawMessageDelivery: true,
+        filterPolicy: { pushMode: sns.SubscriptionFilter.stringFilter({ allowlist: ['always'] }) },
+      }),
+    );
 
     const shared = { NODE_ENV: 'production', CLIENT_ORIGIN: props.corsOrigin };
     const tableEnv = { TABLE_NAME: props.table.tableName };
-    const queueEnv = { FANOUT_QUEUE_URL: queue.queueUrl };
+    const topicEnv = { FANOUT_TOPIC_ARN: fanoutTopic.topicArn };
+    const stageQueueEnv = {
+      FANOUT_SOCKET_QUEUE_URL: socketQueue.queueUrl,
+      FANOUT_SOCKET_QUEUE_ARN: socketQueue.queueArn,
+      FANOUT_PUSH_QUEUE_URL: pushQueue.queueUrl,
+      FANOUT_PUSH_QUEUE_ARN: pushQueue.queueArn,
+    };
     // Without the pool and client ids, token checks fall back to the laptop HS256 secret.
     const tokenEnv = {
       COGNITO_USER_POOL_ID: props.userPool.userPoolId,
       COGNITO_CLIENT_ID: props.userPoolClient.userPoolClientId,
       COGNITO_REGION: cdk.Stack.of(this).region,
     };
+    // Invites GamePlan emails and texts. A channel left out stays on the person's own app.
+    const inviteSendEnv = {
+      ...(props.inviteEmailDomain === undefined ? {} : { INVITE_EMAIL_FROM: `invites@${props.inviteEmailDomain}` }),
+      ...(props.smsOriginationIdentity === undefined ? {} : { SMS_ORIGINATION_IDENTITY: props.smsOriginationIdentity }),
+    };
+    // The support form, sent from the same verified domain as invites.
+    const supportEnv: Record<string, string> =
+      props.supportEmail === undefined || props.inviteEmailDomain === undefined
+        ? {}
+        : { SUPPORT_EMAIL: props.supportEmail, SUPPORT_EMAIL_FROM: `support@${props.inviteEmailDomain}` };
     const oauthEnv = {
       COGNITO_HOSTED_UI_DOMAIN: props.hostedUiDomain,
       AUTH_CALLBACK_URL: props.authCallbackUrl,
+      AUTH_SOCIAL_PROVIDERS: (props.socialProviders ?? []).join(','),
     };
     // Functions get parameter names only. The secret values are read at run time.
     const mapsKeyParameter = `${props.ssmPrefix}/google-maps-api-key`;
@@ -322,14 +388,22 @@ export class Api extends Construct {
     const environmentFor = (area: Area): Record<string, string> => {
       switch (area) {
         case 'identity':
-          return { ...shared, ...tableEnv, ...tokenEnv, ...oauthEnv };
+          return {
+            ...shared,
+            ...tableEnv,
+            ...tokenEnv,
+            ...oauthEnv,
+            ...supportEnv,
+            // Account deletion removes the profile photo.
+            MEDIA_BUCKET: props.mediaBucket.bucketName,
+          };
         case 'teams':
-          return { ...shared, ...tableEnv, ...tokenEnv, ...queueEnv };
+          return { ...shared, ...tableEnv, ...tokenEnv, ...topicEnv, ...inviteSendEnv };
         case 'socket':
           return { ...shared, ...tableEnv };
         case 'schedule':
         case 'chat':
-          return { ...shared, ...tableEnv, ...tokenEnv, ...queueEnv };
+          return { ...shared, ...tableEnv, ...tokenEnv, ...topicEnv };
         case 'media':
           return {
             ...shared,
@@ -345,18 +419,17 @@ export class Api extends Construct {
             GOOGLE_MAPS_API_KEY_PARAMETER: mapsKeyParameter,
           };
         case 'payments':
-          return { ...shared, ...tableEnv, ...tokenEnv, ...queueEnv, ...paymentsEnv };
+          return { ...shared, ...tableEnv, ...tokenEnv, ...topicEnv, ...paymentsEnv };
         case 'billing':
           return { ...shared, ...tableEnv, ...tokenEnv, ...billingEnv };
         case 'orgs':
           // The Stripe key keeps the extra-team quantity in step as teams join and leave.
-          return { ...shared, ...tableEnv, ...tokenEnv, ...queueEnv, STRIPE_SECRET_KEY_PARAMETER: stripeSecretKeyParameter };
+          return { ...shared, ...tableEnv, ...tokenEnv, ...topicEnv, STRIPE_SECRET_KEY_PARAMETER: stripeSecretKeyParameter };
         case 'fanout':
           return {
             ...shared,
             ...tableEnv,
-            ...queueEnv,
-            PUSH_TOPIC_ARN: pushTopic.topicArn,
+            ...stageQueueEnv,
             VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY ?? '',
             VAPID_PRIVATE_KEY_PARAMETER: vapidPrivateKeyParameter,
             VAPID_SUBJECT: process.env.VAPID_SUBJECT ?? 'mailto:push@gameplan.local',
@@ -376,26 +449,29 @@ export class Api extends Construct {
     allowParameterRead(functions.payments, stripeWebhookSecretParameter);
 
     // Stripe cannot sign for CloudFront's origin access control, so the webhook
-    // gets its own function with a public URL. It serves that one route and
-    // trusts nothing but the Stripe signature.
+    // gets its own function with a public URL. Only Stripe source IPs are allowed
+    // by the URL's resource policy; the handler still verifies the Stripe
+    // signature on the body. CloudFormation cannot add that policy to a function
+    // that already has one, so these names must not go back to `*-webhook`.
     const paymentsWebhookFn = createFunction(
       this,
-      'payments-webhook',
+      'stripe-payments-webhook',
       areaEntry('payments', 'webhook-handler.ts'),
-      { ...shared, ...tableEnv, ...queueEnv, ...paymentsEnv },
+      { ...shared, ...tableEnv, ...topicEnv, ...paymentsEnv },
     );
     allowParameterRead(paymentsWebhookFn, stripeSecretKeyParameter);
     allowParameterRead(paymentsWebhookFn, stripeWebhookSecretParameter);
     const paymentsWebhookUrl = paymentsWebhookFn.addFunctionUrl({
       authType: lambda.FunctionUrlAuthType.NONE,
     });
+    restrictFunctionUrlToSourceIps(this, 'PaymentsWebhookIpAllow', paymentsWebhookFn, stripeWebhookSourceCidrs());
 
     // Same reason as the payments webhook: Stripe cannot sign for origin access control.
     allowParameterRead(functions.billing, stripeSecretKeyParameter);
     allowParameterRead(functions.orgs, stripeSecretKeyParameter);
     const billingWebhookFn = createFunction(
       this,
-      'billing-webhook',
+      'stripe-billing-webhook',
       areaEntry('billing', 'webhook-handler.ts'),
       { ...shared, ...tableEnv, ...billingEnv },
     );
@@ -404,6 +480,7 @@ export class Api extends Construct {
     const billingWebhookUrl = billingWebhookFn.addFunctionUrl({
       authType: lambda.FunctionUrlAuthType.NONE,
     });
+    restrictFunctionUrlToSourceIps(this, 'BillingWebhookIpAllow', billingWebhookFn, stripeWebhookSourceCidrs());
 
     // Browsers send policy reports without the body hash origin access control
     // needs, so the reporter is public too. It only writes log lines.
@@ -477,16 +554,21 @@ export class Api extends Construct {
 
     functions.fanout.addEnvironment('WEBSOCKET_CALLBACK_URL', socketStage.callbackUrl);
     socketStage.grantManagementApiAccess(functions.fanout);
-    pushTopic.grantPublish(functions.fanout);
-    queue.grantSendMessages(functions.chat);
-    queue.grantSendMessages(functions.schedule);
-    queue.grantSendMessages(functions.teams);
-    queue.grantSendMessages(functions.fanout);
-    queue.grantSendMessages(functions.payments);
-    queue.grantSendMessages(functions.orgs);
-    queue.grantSendMessages(paymentsWebhookFn);
+    fanoutTopic.grantPublish(functions.chat);
+    fanoutTopic.grantPublish(functions.schedule);
+    fanoutTopic.grantPublish(functions.teams);
+    fanoutTopic.grantPublish(functions.payments);
+    fanoutTopic.grantPublish(functions.orgs);
+    fanoutTopic.grantPublish(paymentsWebhookFn);
+    // Fan-out enqueues slices, throttle retries, and push handoffs straight onto a stage queue.
+    socketQueue.grantSendMessages(functions.fanout);
+    pushQueue.grantSendMessages(functions.fanout);
+    // Separate caps keep a push backlog (Expo, Web Push) from starving live socket delivery.
     functions.fanout.addEventSource(
-      new SqsEventSource(queue, { batchSize: 10, reportBatchItemFailures: true }),
+      new SqsEventSource(socketQueue, { batchSize: 10, reportBatchItemFailures: true, maxConcurrency: 20 }),
+    );
+    functions.fanout.addEventSource(
+      new SqsEventSource(pushQueue, { batchSize: 10, reportBatchItemFailures: true, maxConcurrency: 10 }),
     );
 
     new events.Rule(this, 'ReminderSweep', {
@@ -507,22 +589,48 @@ export class Api extends Construct {
       ],
     });
 
+    new events.Rule(this, 'WaiverReminderSweep', {
+      schedule: events.Schedule.cron({ minute: '5', hour: '15' }),
+      targets: [
+        new targets.LambdaFunction(functions.teams, {
+          event: events.RuleTargetInput.fromObject({ source: 'gameplan.waiver-reminders' }),
+        }),
+      ],
+    });
+
     grantPartitions(props.table, functions.identity, {
-      read: [USER_PREFIX, TICKET_PREFIX, HANDOFF_PREFIX],
-      write: [USER_PREFIX, TICKET_PREFIX, HANDOFF_PREFIX],
+      // Account deletion reads the teams, chats, and organizations a person is in,
+      // rewrites private chat names, and removes their rows from those partitions.
+      // A team left with nobody on it is deleted too: its invite codes, directory
+      // entry, Stripe lookups, and shared games, where the other club's game is
+      // rewritten (TEAM# write) to drop the link.
+      read: [USER_PREFIX, TICKET_PREFIX, HANDOFF_PREFIX, TEAM_PREFIX, CHAT_PREFIX, ORG_PREFIX, FIXTURE_PREFIX],
+      write: [USER_PREFIX, TICKET_PREFIX, HANDOFF_PREFIX, CHAT_PREFIX, TEAM_PREFIX],
+      remove: [
+        ORG_PREFIX,
+        FEED_PREFIX,
+        FIXTURE_PREFIX,
+        INVITE_PREFIX,
+        DIRECTORY_KEY,
+        STRIPE_ACCOUNT_PREFIX,
+        STRIPE_CUSTOMER_PREFIX,
+      ],
       emailIndex: true,
     });
     grantPartitions(props.table, functions.teams, {
       // ORG# lets the membership guard recognize organization admins, here and below.
-      read: [TEAM_PREFIX, USER_PREFIX, CHAT_PREFIX, INVITE_PREFIX, DIRECTORY_KEY, ORG_PREFIX],
-      write: [TEAM_PREFIX, USER_PREFIX, CHAT_PREFIX, INVITE_PREFIX, DIRECTORY_KEY],
+      // Teams also read the organization's waiver templates from ORG# to copy one; waivers
+      // and their signatures live on TEAM#. WAIVER_REMINDERS holds dated reminder rows, and
+      // TICKET# the short-lived links to a signed waiver's PDF.
+      read: [TEAM_PREFIX, USER_PREFIX, CHAT_PREFIX, INVITE_PREFIX, DIRECTORY_KEY, ORG_PREFIX, WAIVER_REMINDERS_KEY, TICKET_PREFIX],
+      write: [TEAM_PREFIX, USER_PREFIX, CHAT_PREFIX, INVITE_PREFIX, DIRECTORY_KEY, WAIVER_REMINDERS_KEY, TICKET_PREFIX],
       transact: true,
     });
     grantPartitions(props.table, functions.schedule, {
       // Carpool claims write the driver-and-riders chat under CHAT# and USER#.
-      // FEED# maps a calendar feed token to its owner.
-      read: [TEAM_PREFIX, REMINDERS_KEY, CHAT_PREFIX, USER_PREFIX, FEED_PREFIX, ORG_PREFIX],
-      write: [TEAM_PREFIX, REMINDERS_KEY, CHAT_PREFIX, USER_PREFIX, FEED_PREFIX],
+      // FEED# maps a calendar feed token to its owner. FIXTURE# holds games shared between clubs.
+      read: [TEAM_PREFIX, REMINDERS_KEY, CHAT_PREFIX, USER_PREFIX, FEED_PREFIX, ORG_PREFIX, FIXTURE_PREFIX],
+      write: [TEAM_PREFIX, REMINDERS_KEY, CHAT_PREFIX, USER_PREFIX, FEED_PREFIX, FIXTURE_PREFIX],
     });
     grantPartitions(props.table, functions.chat, {
       read: [CHAT_PREFIX, USER_PREFIX, TEAM_PREFIX, ORG_PREFIX],
@@ -533,9 +641,12 @@ export class Api extends Construct {
     grantPartitions(props.table, functions.media, {
       // Team metadata stores the shared logo and chat background. A teammate
       // download has to read that row; the uploader is allowed from the key
-      // prefix and never reaches it.
-      read: [USER_PREFIX, CHAT_PREFIX, TEAM_PREFIX],
-      write: [USER_PREFIX],
+      // prefix and never reaches it. The team album lives on TEAM#: an add or
+      // remove writes the item, its object row, and the usage row together.
+      // ORG# lets the membership guard recognize organization admins.
+      read: [USER_PREFIX, CHAT_PREFIX, TEAM_PREFIX, ORG_PREFIX],
+      write: [USER_PREFIX, TEAM_PREFIX],
+      transact: true,
     });
     grantPartitions(props.table, functions.socket, {
       read: [USER_PREFIX, TICKET_PREFIX],
@@ -573,32 +684,73 @@ export class Api extends Construct {
     });
     grantPartitions(props.table, functions.fanout, {
       read: [CHAT_PREFIX, TEAM_PREFIX, USER_PREFIX],
-      // A gone socket is deleted. LeadingKeys cannot limit DeleteItem to CONN#.
-      remove: [USER_PREFIX],
+      // A slice of recipients' device summaries is one BatchGetItem.
+      batchRead: true,
+      // Gone sockets and devices are deleted, and a device summary is rebuilt.
+      // LeadingKeys cannot limit these to the CONN#, DEVICE# and DEVICES rows.
+      write: [USER_PREFIX],
     });
-    // Replace an unconfirmed signup so a later register can prove the same inbox.
-    // Confirmed users are not deleted. Sign-up confirmation uses the public client API.
+    // Replace an unconfirmed signup so a later register can prove the same inbox,
+    // and delete an account its owner asked to delete. `ListUsers` finds a
+    // social account's username from its sub. Sign-up confirmation uses the public client API.
     props.userPool.grant(
       functions.identity,
       'cognito-idp:AdminGetUser',
       'cognito-idp:AdminDeleteUser',
+      'cognito-idp:ListUsers',
     );
+    props.mediaBucket.grantDelete(functions.identity, 'uploads/*');
     props.mediaBucket.grantRead(functions.media);
     props.mediaBucket.grantPut(functions.media);
+    // Removing an album item deletes its file.
+    props.mediaBucket.grantDelete(functions.media, 'uploads/*');
+
+    // Teams sends invites only from the verified website host and the one registered number.
+    const stack = cdk.Stack.of(this);
+    if (props.inviteEmailDomain !== undefined) {
+      functions.teams.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['ses:SendEmail'],
+          resources: [`arn:${stack.partition}:ses:${stack.region}:${stack.account}:identity/${props.inviteEmailDomain}`],
+        }),
+      );
+    }
+    if (props.supportEmail !== undefined && props.inviteEmailDomain !== undefined) {
+      functions.identity.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['ses:SendEmail'],
+          resources: [`arn:${stack.partition}:ses:${stack.region}:${stack.account}:identity/${props.inviteEmailDomain}`],
+        }),
+      );
+    }
+    if (props.smsOriginationIdentity !== undefined) {
+      functions.teams.addToRolePolicy(
+        new iam.PolicyStatement({
+          actions: ['sms-voice:SendTextMessage'],
+          resources: [
+            props.smsOriginationIdentity,
+            // A number checks its opt-out list on every send.
+            `arn:${stack.partition}:sms-voice:${stack.region}:${stack.account}:opt-out-list/*`,
+          ],
+        }),
+      );
+    }
 
     new cdk.CfnOutput(this, 'WebSocketUrl', {
       value: socketStage.url,
       exportName: 'GamePlanWebSocketUrl',
     });
 
+    // Terraform reads these two by name (stripe.tf), so keep their IDs free of
+    // the construct path prefix and hash CDK would otherwise add.
     new cdk.CfnOutput(this, 'PaymentsWebhookUrl', {
       value: `${paymentsWebhookUrl.url}payments/webhook`,
       description: 'Register as a Stripe Connect webhook endpoint (events on connected accounts).',
-    });
+    }).overrideLogicalId('PaymentsWebhookUrl');
 
     new cdk.CfnOutput(this, 'BillingWebhookUrl', {
       value: `${billingWebhookUrl.url}billing/webhook`,
       description: 'Register as a Stripe webhook endpoint on the platform account (subscriptions).',
-    });
+    }).overrideLogicalId('BillingWebhookUrl');
   }
 }

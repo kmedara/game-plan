@@ -4,6 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { CreateEventBody, ExceptionEventBody, UpdateEventBody } from '@gameplan/schemas';
+import { eventTitle } from '@gameplan/rules';
 import type {
   CarpoolResponse,
   EventResponse,
@@ -25,9 +26,15 @@ import {
   parseInstant,
 } from '../../lib/expand-occurrences.js';
 import { enqueueFanout } from '../../lib/fanout-enqueue.js';
+import { dropEventFixtureId } from '../../lib/fixture-release.js';
 import { listTeamMemberIds } from '../../lib/team-roster.js';
 import { deleteRemindersForEvent, syncReminders } from './reminders.js';
-import { publicCarpoolOffer, syncCarpoolChats, type StoredCarpoolOffer } from './carpool-chat.js';
+import {
+  publicCarpoolOffer,
+  syncCarpoolChats,
+  withCarpoolChatIds,
+  type StoredCarpoolOffer,
+} from './carpool-chat.js';
 import {
   EVENT_SK_PREFIX,
   LINEUP_SK_PREFIX,
@@ -41,6 +48,7 @@ import {
   putItem,
   queryBySkBetween,
   queryBySkPrefix,
+  updateFields,
   rsvpSk,
   rsvpSkLegacy,
   rsvpSkRange,
@@ -92,6 +100,8 @@ export type EventItem = {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  /** Bumped on every write so a stale edit fails. Missing on rows written before versions. */
+  version?: number;
 };
 
 /** Per-occurrence RSVP under `TEAM#id` / `RSVP#occurrence#userId`. */
@@ -162,6 +172,9 @@ const enqueueMove = async (input: {
     title: input.title,
     ...(input.occurrenceStartsAt !== undefined ? { occurrenceStartsAt: input.occurrenceStartsAt } : {}),
     change,
+    // The new time and place, so the push can say where and when rather than only that it changed.
+    ...(change !== 'location' ? { startsAt: input.after.startsAt } : {}),
+    ...(change !== 'time' && input.after.location !== undefined ? { location: input.after.location.slice(0, 500) } : {}),
   });
 };
 
@@ -236,7 +249,12 @@ export const createEvent = async (input: {
     eventId,
     teamId: input.teamId,
     eventType: input.body.eventType,
-    title: input.body.title,
+    title: eventTitle({
+      eventType: input.body.eventType,
+      title: input.body.title,
+      opponentName: input.body.eventType === 'game' ? input.body.opponentName : undefined,
+      side: input.body.eventType === 'game' ? input.body.side : undefined,
+    }),
     startsAt: new Date(input.body.startsAt).toISOString(),
     ...(input.body.endsAt !== undefined
       ? { endsAt: new Date(input.body.endsAt).toISOString() }
@@ -253,6 +271,7 @@ export const createEvent = async (input: {
     createdBy: input.userId,
     createdAt: now,
     updatedAt: now,
+    version: 1,
   };
 
   await putItem(item);
@@ -285,6 +304,61 @@ export const requireEvent = async (teamId: string, eventId: string): Promise<Eve
   const item = await getItem<EventItem>(teamPk(teamId), eventSk(eventId));
   if (item === undefined || item.teamId !== teamId) throw new Error('event_not_found');
   return item;
+};
+
+/** True for the error DynamoDB returns when an update's condition fails. */
+const isConditionFailure = (error: unknown): boolean =>
+  error instanceof Error && error.name === 'ConditionalCheckFailedException';
+
+/**
+ * Writes fields worked out from `existing`, only if nobody wrote the event
+ * since it was read. Other attributes, such as cancelled dates, are left as
+ * stored.
+ *
+ * @param existing - The event as it was read.
+ * @param fields - Attributes to change. `undefined` removes one.
+ * @returns The event as stored after the write.
+ * @throws `event_not_found` when the event was deleted, or `event_changed`
+ *   when another write changed it after the read.
+ */
+const writeEventFields = async (existing: EventItem, fields: Partial<EventItem>): Promise<EventItem> => {
+  try {
+    return await updateFields<EventItem>(teamPk(existing.teamId), eventSk(existing.eventId), fields, {
+      version: { read: existing.version },
+    });
+  } catch (error) {
+    if (!isConditionFailure(error)) throw error;
+    await requireEvent(existing.teamId, existing.eventId);
+    throw new Error('event_changed');
+  }
+};
+
+/**
+ * Marks one series instant as not occurring.
+ *
+ * The date is appended in place, so two cancellations at once both stick. A
+ * pending edit that read the series before this fails its version check
+ * rather than writing the old list back.
+ *
+ * @param series - The series row.
+ * @param occurrenceIso - The instant to cancel.
+ * @param now - The write time.
+ * @returns The series as stored after the write.
+ * @throws `event_not_found` when the series was deleted.
+ */
+const addExdate = async (series: EventItem, occurrenceIso: string, now: string): Promise<EventItem> => {
+  try {
+    return await updateFields<EventItem>(
+      teamPk(series.teamId),
+      eventSk(series.eventId),
+      { updatedAt: now },
+      { appendUnique: { field: 'exdates', value: occurrenceIso }, version: 'bump' },
+    );
+  } catch (error) {
+    if (!isConditionFailure(error)) throw error;
+    // Either already cancelled, or the series is gone.
+    return requireEvent(series.teamId, series.eventId);
+  }
 };
 
 /**
@@ -381,33 +455,27 @@ export const updateEvent = async (input: {
   }
 
   const now = new Date().toISOString();
-  const item: EventItem = {
-    ...existing,
+  // A cleared optional field is `undefined`, which removes the attribute.
+  const item = await writeEventFields(existing, {
     eventType: nextType,
-    title: input.body.title ?? existing.title,
+    title: eventTitle({
+      eventType: nextType,
+      title: input.body.title ?? existing.title,
+      opponentName: nextOpponent,
+      side: nextSide,
+    }),
     startsAt: nextStartsAt,
-    ...(nextEndsAt !== undefined ? { endsAt: nextEndsAt } : {}),
-    ...(nextLocation !== undefined ? { location: nextLocation } : {}),
-    ...(nextNotes !== undefined ? { notes: nextNotes } : {}),
-    ...(nextLatitude !== undefined ? { latitude: nextLatitude } : {}),
-    ...(nextLongitude !== undefined ? { longitude: nextLongitude } : {}),
-    ...(nextRecurrence !== undefined ? { recurrence: nextRecurrence } : {}),
-    ...(nextOpponent !== undefined ? { opponentName: nextOpponent } : {}),
-    ...(nextSide !== undefined ? { side: nextSide } : {}),
+    endsAt: nextEndsAt,
+    location: nextLocation,
+    notes: nextNotes,
+    latitude: nextLatitude,
+    longitude: nextLongitude,
+    recurrence: nextRecurrence,
+    opponentName: nextOpponent,
+    side: nextSide,
     updatedAt: now,
-  };
+  });
 
-  // Drop cleared optional fields so DynamoDB does not keep stale attributes.
-  if (nextEndsAt === undefined) delete item.endsAt;
-  if (nextLocation === undefined) delete item.location;
-  if (nextNotes === undefined) delete item.notes;
-  if (nextLatitude === undefined) delete item.latitude;
-  if (nextLongitude === undefined) delete item.longitude;
-  if (nextRecurrence === undefined) delete item.recurrence;
-  if (nextOpponent === undefined) delete item.opponentName;
-  if (nextSide === undefined) delete item.side;
-
-  await putItem(item);
   await syncReminders({
     teamId: input.teamId,
     eventId: input.eventId,
@@ -471,26 +539,21 @@ export const writeEventFacts = async (
   const team = await requireTeam(teamId);
   const existing = await requireEvent(teamId, eventId);
   const now = new Date().toISOString();
-  const item: EventItem = {
-    ...existing,
+  const hasPoint = facts.latitude !== undefined && facts.longitude !== undefined;
+  const opponentName = facts.opponentName ?? existing.opponentName;
+  const side = facts.side ?? existing.side;
+  const item = await writeEventFields(existing, {
     startsAt: new Date(facts.startsAt).toISOString(),
-    updatedAt: now,
+    endsAt: facts.endsAt !== undefined ? new Date(facts.endsAt).toISOString() : undefined,
+    location: facts.location,
+    latitude: hasPoint ? facts.latitude : undefined,
+    longitude: hasPoint ? facts.longitude : undefined,
+    title: eventTitle({ eventType: existing.eventType, title: existing.title, opponentName, side }),
     ...(facts.opponentName !== undefined ? { opponentName: facts.opponentName } : {}),
     ...(facts.side !== undefined ? { side: facts.side } : {}),
     ...(facts.fixtureId !== undefined ? { fixtureId: facts.fixtureId } : {}),
-  };
-  if (facts.endsAt !== undefined) item.endsAt = new Date(facts.endsAt).toISOString();
-  else delete item.endsAt;
-  if (facts.location !== undefined) item.location = facts.location;
-  else delete item.location;
-  if (facts.latitude !== undefined && facts.longitude !== undefined) {
-    item.latitude = facts.latitude;
-    item.longitude = facts.longitude;
-  } else {
-    delete item.latitude;
-    delete item.longitude;
-  }
-  await putItem(item);
+    updatedAt: now,
+  });
   await syncReminders({
     teamId,
     eventId,
@@ -527,8 +590,7 @@ export const attachFixtureId = async (
   fixtureId: string,
 ): Promise<void> => {
   const existing = await requireEvent(teamId, eventId);
-  const now = new Date().toISOString();
-  await putItem({ ...existing, fixtureId, updatedAt: now });
+  await writeEventFields(existing, { fixtureId, updatedAt: new Date().toISOString() });
   await enqueueFanout({ type: 'schedule_changed', teamId, eventId });
 };
 
@@ -539,11 +601,8 @@ export const attachFixtureId = async (
  * @param eventId - The event to detach.
  */
 export const detachFixtureId = async (teamId: string, eventId: string): Promise<void> => {
-  const existing = await requireEvent(teamId, eventId);
-  if (existing.fixtureId === undefined) return;
-  const { fixtureId: _fixtureId, ...rest } = existing;
-  const now = new Date().toISOString();
-  await putItem({ ...rest, updatedAt: now });
+  await requireEvent(teamId, eventId);
+  if (!(await dropEventFixtureId(teamId, eventId))) return;
   await enqueueFanout({ type: 'schedule_changed', teamId, eventId });
 };
 
@@ -595,7 +654,7 @@ const landsOn = (event: EventItem, occurrenceIso: string, timeZone: string): boo
  * @returns The canonical occurrence instant.
  * @throws `occurrence_not_found` otherwise.
  */
-const assertLiveOccurrence = (event: EventItem, occurrenceStartsAt: string, timeZone: string): string => {
+export const assertLiveOccurrence = (event: EventItem, occurrenceStartsAt: string, timeZone: string): string => {
   const occurrenceIso = parseInstant(occurrenceStartsAt, 'occurrence_starts_at').toISOString();
   if (event.exdates?.includes(occurrenceIso) === true || !landsOn(event, occurrenceIso, timeZone)) {
     throw new Error('occurrence_not_found');
@@ -662,19 +721,17 @@ export const cancelOccurrence = async (input: {
     }
   }
 
-  const exdates = [...new Set([...(series.exdates ?? []), occurrenceIso])];
   const now = new Date().toISOString();
-  await putItem({ ...series, exdates, updatedAt: now });
-  const team = await requireTeam(input.teamId);
+  const stored = await addExdate(series, occurrenceIso, now);
   await syncReminders({
     teamId: input.teamId,
     eventId: series.eventId,
-    title: series.title,
-    startsAt: series.startsAt,
-    location: series.location,
-    recurrence: series.recurrence,
-    exdates,
-    timeZone: team.timeZone,
+    title: stored.title,
+    startsAt: stored.startsAt,
+    location: stored.location,
+    recurrence: stored.recurrence,
+    exdates: stored.exdates,
+    timeZone,
     now: new Date(now),
   });
   await enqueueFanout({
@@ -688,7 +745,7 @@ export const cancelOccurrence = async (input: {
     eventId: series.eventId,
     title: series.title,
     occurrenceStartsAt: occurrenceIso,
-    change: 'time',
+    change: 'canceled',
   });
 };
 
@@ -724,6 +781,10 @@ export const saveOccurrenceException = async (input: {
     throw new Error('invalid_ends_at');
   }
 
+  const nextType = patch.eventType ?? series.eventType;
+  const nextOpponent = patch.opponentName === null ? undefined : (patch.opponentName ?? series.opponentName);
+  const nextSide = patch.side === null ? undefined : (patch.side ?? series.side);
+
   const events = await listEventItems(input.teamId);
   const existing = events.find(
     (event) => event.seriesEventId === series.eventId && event.originalStartsAt === occurrenceIso,
@@ -740,7 +801,7 @@ export const saveOccurrenceException = async (input: {
     teamId: input.teamId,
     userId: input.userId,
     body: {
-      eventType: patch.eventType ?? series.eventType,
+      eventType: nextType,
       title: patch.title ?? series.title,
       startsAt: nextStartsAt,
       ...(patch.endsAt === null
@@ -771,29 +832,29 @@ export const saveOccurrenceException = async (input: {
           : series.latitude !== undefined && series.longitude !== undefined
             ? { latitude: series.latitude, longitude: series.longitude }
             : {}),
+      // The date keeps the series opponent and side unless the patch changes them.
+      ...(nextType === 'game' && nextOpponent !== undefined ? { opponentName: nextOpponent } : {}),
+      ...(nextType === 'game' && nextSide !== undefined ? { side: nextSide } : {}),
     },
   });
 
   const created = await requireEvent(input.teamId, draft.eventId);
   const now = new Date().toISOString();
-  await putItem({
-    ...created,
+  await writeEventFields(created, {
     seriesEventId: series.eventId,
     originalStartsAt: occurrenceIso,
     updatedAt: now,
   });
-  const exdates = [...new Set([...(series.exdates ?? []), occurrenceIso])];
-  await putItem({ ...series, exdates, updatedAt: now });
-  const team = await requireTeam(input.teamId);
+  const stored = await addExdate(series, occurrenceIso, now);
   await syncReminders({
     teamId: input.teamId,
     eventId: series.eventId,
-    title: series.title,
-    startsAt: series.startsAt,
-    location: series.location,
-    recurrence: series.recurrence,
-    exdates,
-    timeZone: team.timeZone,
+    title: stored.title,
+    startsAt: stored.startsAt,
+    location: stored.location,
+    recurrence: stored.recurrence,
+    exdates: stored.exdates,
+    timeZone,
     now: new Date(now),
   });
   await enqueueFanout({
@@ -965,6 +1026,8 @@ type LineupItem = {
   teamId: string;
   occurrenceStartsAt: string;
   slots: LineupSlot[];
+  /** Bumped on every save. Missing on lineups saved before versions. */
+  version?: number;
 };
 
 /**
@@ -1007,6 +1070,7 @@ export const getLineup = async (input: {
     eventId: input.eventId,
     occurrenceStartsAt: occurrenceIso,
     slots: item?.slots ?? [],
+    ...(item?.version !== undefined ? { version: item.version } : {}),
   };
 };
 
@@ -1057,14 +1121,20 @@ export const getPreviousLineup = async (input: {
 /**
  * Replaces the lineup for one game occurrence.
  *
- * @param input - Team, event, occurrence, and the full slot list.
+ * The editor sends the whole list it was looking at, so a save is only
+ * accepted when it was based on the lineup as currently stored.
+ *
+ * @param input - Team, event, occurrence, the full slot list, and the version
+ *   the editor loaded (`undefined` when it loaded none, or one saved before versions).
  * @returns The stored lineup.
+ * @throws `lineup_changed` when someone else saved since the editor loaded it.
  */
 export const putLineup = async (input: {
   teamId: string;
   eventId: string;
   occurrenceStartsAt: string;
   slots: LineupSlot[];
+  version?: number;
 }): Promise<LineupResponse> => {
   await requireTeam(input.teamId);
   const { occurrenceIso } = await requireGameOccurrence(
@@ -1076,19 +1146,43 @@ export const putLineup = async (input: {
   if (input.slots.some((slot) => !memberIds.has(slot.userId))) {
     throw new Error('lineup_member_not_found');
   }
-  const item: LineupItem & { PK: string; SK: string } = {
-    [TABLE_PK]: teamPk(input.teamId),
-    [TABLE_SK]: lineupSk(occurrenceIso, input.eventId),
-    eventId: input.eventId,
-    teamId: input.teamId,
-    occurrenceStartsAt: occurrenceIso,
-    slots: input.slots,
-  };
-  await putItem(item);
+  const pk = teamPk(input.teamId);
+  const sk = lineupSk(occurrenceIso, input.eventId);
+  const current = await getItem<LineupItem>(pk, sk);
+  if (current?.version !== input.version) throw new Error('lineup_changed');
+
+  let version: number;
+  try {
+    if (current === undefined) {
+      // Two first saves at once: only one creates the row.
+      await putItem(
+        {
+          [TABLE_PK]: pk,
+          [TABLE_SK]: sk,
+          eventId: input.eventId,
+          teamId: input.teamId,
+          occurrenceStartsAt: occurrenceIso,
+          slots: input.slots,
+          version: 1,
+        } satisfies LineupItem & { PK: string; SK: string },
+        { conditionExpression: 'attribute_not_exists(#pk)', expressionAttributeNames: { '#pk': TABLE_PK } },
+      );
+      version = 1;
+    } else {
+      const stored = await updateFields<LineupItem>(pk, sk, { slots: input.slots }, {
+        version: { read: current.version },
+      });
+      version = stored.version ?? 1;
+    }
+  } catch (error) {
+    if (isConditionFailure(error)) throw new Error('lineup_changed');
+    throw error;
+  }
   return {
     eventId: input.eventId,
     occurrenceStartsAt: occurrenceIso,
     slots: input.slots,
+    version,
   };
 };
 
@@ -1097,7 +1191,69 @@ type CarpoolItem = {
   eventId: string;
   teamId: string;
   occurrenceStartsAt: string;
+  /** Empty once every driver withdraws; the row stays so its version keeps counting. */
   offers: StoredCarpoolOffer[];
+  /** Bumped on every write. Missing on rows written before versions. */
+  version?: number;
+};
+
+/** Tries before a carpool change gives up because others keep writing the same date. */
+const CARPOOL_WRITE_ATTEMPTS = 5;
+
+/**
+ * Applies one change to the rides for a date, retrying when another write
+ * landed first.
+ *
+ * Every driver and rider for the date shares one row. `change` receives the
+ * offers as stored right now and returns the next list, or throws a domain
+ * error such as `carpool_full`. After a lost race it runs again on a fresh
+ * read, so a claim is always checked against the seats really left. Chats
+ * change only once the row is written.
+ *
+ * @param teamId - The team id.
+ * @param eventId - The event id.
+ * @param occurrenceIso - The occurrence instant.
+ * @param change - Works out the next offers from the current ones.
+ * @returns The offers as stored.
+ * @throws `carpool_busy` when every attempt lost a race.
+ */
+const changeCarpool = async (
+  teamId: string,
+  eventId: string,
+  occurrenceIso: string,
+  change: (offers: readonly StoredCarpoolOffer[]) => StoredCarpoolOffer[],
+): Promise<CarpoolResponse> => {
+  const pk = teamPk(teamId);
+  const sk = carpoolSk(occurrenceIso, eventId);
+  for (let attempt = 0; attempt < CARPOOL_WRITE_ATTEMPTS; attempt += 1) {
+    const item = await getItem<CarpoolItem>(pk, sk);
+    const previous = item?.offers ?? [];
+    const offers = withCarpoolChatIds(previous, change(previous));
+    try {
+      if (item !== undefined) {
+        await updateFields(pk, sk, { offers }, { version: { read: item.version } });
+      } else if (offers.length > 0) {
+        await putItem(
+          {
+            [TABLE_PK]: pk,
+            [TABLE_SK]: sk,
+            eventId,
+            teamId,
+            occurrenceStartsAt: occurrenceIso,
+            offers,
+            version: 1,
+          } satisfies CarpoolItem & { PK: string; SK: string },
+          { conditionExpression: 'attribute_not_exists(#pk)', expressionAttributeNames: { '#pk': TABLE_PK } },
+        );
+      }
+    } catch (error) {
+      if (isConditionFailure(error)) continue;
+      throw error;
+    }
+    await syncCarpoolChats(previous, offers);
+    return { eventId, occurrenceStartsAt: occurrenceIso, offers: offers.map(publicCarpoolOffer) };
+  }
+  throw new Error('carpool_busy');
 };
 
 /**
@@ -1118,30 +1274,6 @@ export const requireOccurrence = async (
 };
 
 const memberIdsOf = async (teamId: string): Promise<Set<string>> => new Set(await listTeamMemberIds(teamId));
-
-const writeCarpool = async (
-  teamId: string,
-  eventId: string,
-  occurrenceIso: string,
-  previous: readonly StoredCarpoolOffer[],
-  next: readonly StoredCarpoolOffer[],
-): Promise<CarpoolResponse> => {
-  const offers = await syncCarpoolChats(previous, next);
-  if (offers.length === 0) {
-    await deleteItem(teamPk(teamId), carpoolSk(occurrenceIso, eventId));
-  } else {
-    const item: CarpoolItem & { PK: string; SK: string } = {
-      [TABLE_PK]: teamPk(teamId),
-      [TABLE_SK]: carpoolSk(occurrenceIso, eventId),
-      eventId,
-      teamId,
-      occurrenceStartsAt: occurrenceIso,
-      offers,
-    };
-    await putItem(item);
-  }
-  return { eventId, occurrenceStartsAt: occurrenceIso, offers: offers.map(publicCarpoolOffer) };
-};
 
 /**
  * Reads rides for one occurrence. A missing row is an empty list.
@@ -1181,17 +1313,22 @@ export const putCarpoolOffer = async (input: {
   const occurrenceIso = await requireOccurrence(input.teamId, input.eventId, input.occurrenceStartsAt);
   const members = await memberIdsOf(input.teamId);
   if (!members.has(input.userId)) throw new Error('carpool_member_not_found');
-  const item = await getItem<CarpoolItem>(teamPk(input.teamId), carpoolSk(occurrenceIso, input.eventId));
-  const previous = item?.offers ?? [];
-  const others = previous.filter((offer) => offer.userId !== input.userId);
-  if (input.seats === 0) return writeCarpool(input.teamId, input.eventId, occurrenceIso, previous, others);
-  const current = previous.find((offer) => offer.userId === input.userId);
-  const riders = (current?.riderIds ?? []).filter((riderId) => riderId !== input.userId).slice(0, input.seats);
-  if (riders.some((riderId) => !members.has(riderId))) throw new Error('carpool_member_not_found');
-  return writeCarpool(input.teamId, input.eventId, occurrenceIso, previous, [
-    ...others,
-    { userId: input.userId, seats: input.seats, riderIds: riders, ...(current?.chatId !== undefined ? { chatId: current.chatId } : {}) },
-  ]);
+  return changeCarpool(input.teamId, input.eventId, occurrenceIso, (previous) => {
+    const others = previous.filter((offer) => offer.userId !== input.userId);
+    if (input.seats === 0) return others;
+    const current = previous.find((offer) => offer.userId === input.userId);
+    const riders = (current?.riderIds ?? []).filter((riderId) => riderId !== input.userId).slice(0, input.seats);
+    if (riders.some((riderId) => !members.has(riderId))) throw new Error('carpool_member_not_found');
+    return [
+      ...others,
+      {
+        userId: input.userId,
+        seats: input.seats,
+        riderIds: riders,
+        ...(current?.chatId !== undefined ? { chatId: current.chatId } : {}),
+      },
+    ];
+  });
 };
 
 /**
@@ -1215,16 +1352,15 @@ export const claimCarpool = async (input: {
   if (!members.has(input.userId) || !members.has(input.driverUserId)) {
     throw new Error('carpool_member_not_found');
   }
-  const item = await getItem<CarpoolItem>(teamPk(input.teamId), carpoolSk(occurrenceIso, input.eventId));
-  const previous = item?.offers ?? [];
-  const offer = previous.find((row) => row.userId === input.driverUserId);
-  if (offer === undefined) throw new Error('carpool_offer_not_found');
-  const leaving = offer.riderIds.includes(input.userId);
-  if (!leaving && offer.riderIds.length >= offer.seats) throw new Error('carpool_full');
-  const offers = previous.map((row) => {
-    const without = row.riderIds.filter((riderId) => riderId !== input.userId);
-    if (row.userId !== input.driverUserId) return { ...row, riderIds: without };
-    return { ...row, riderIds: leaving ? without : [...without, input.userId] };
+  return changeCarpool(input.teamId, input.eventId, occurrenceIso, (previous) => {
+    const offer = previous.find((row) => row.userId === input.driverUserId);
+    if (offer === undefined) throw new Error('carpool_offer_not_found');
+    const leaving = offer.riderIds.includes(input.userId);
+    if (!leaving && offer.riderIds.length >= offer.seats) throw new Error('carpool_full');
+    return previous.map((row) => {
+      const without = row.riderIds.filter((riderId) => riderId !== input.userId);
+      if (row.userId !== input.driverUserId) return { ...row, riderIds: without };
+      return { ...row, riderIds: leaving ? without : [...without, input.userId] };
+    });
   });
-  return writeCarpool(input.teamId, input.eventId, occurrenceIso, previous, offers);
 };
