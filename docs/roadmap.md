@@ -22,7 +22,7 @@ todos:
     status: pending
   - id: club-home
     content: "Org home: seats, missing waivers, teams, announcements"
-    status: pending
+    status: completed
   - id: later-ai-iap
     content: AI coach, parent IAP, and ads only after the paid surfaces exist
     status: pending
@@ -121,6 +121,7 @@ The org today is create, invite teams by directory name, accept/decline, Stripe 
 Build the workspace **after waivers and practice templates have objects to share**. Otherwise the dashboard is billing plus a chat blast.
 
 - **Club home.** One page: plan and seats, team list with pending vs joined, missing waivers across teams, upcoming games, announcement compose. Show coaching staff per team so a director can see who is covering each roster.
+  - **Built** ([ARCHITECTURE.md](ARCHITECTURE.md#organizations)): `GET /orgs/:orgId/dashboard` on the organization page, with counts, missing waivers, the next two weeks of games, and staff on each team row.
 - **Cross-team admin without joining every chat.** Org admins already reach team screens from the org page. Add a way to open a team's roster, medical (with `view_medical_info`), and waiver status without pretending they are members.
 - **Seasons or age groups** only if a club cannot find teams by name. Do not invent a new hierarchy until two real clubs ask. Multi-sport athletes will also sit on teams in **other** orgs; the athlete home, not the club home, is how those collide.
 - **Announcements stay as they are** until a club has dozens of teams. The current one-request fan-out is documented as fine for dozens, not thousands.

@@ -15,7 +15,7 @@ import {
   type PaymentReminderKind,
 } from '../../lib/dynamo/index.js';
 import { enqueueFanout } from '../../lib/fanout-enqueue.js';
-import { findWaiver, outstandingSignerIds } from './waiver-store.js';
+import { findWaiver, outstandingSigners } from './waiver-store.js';
 
 /** Stored reminder under `WAIVER_REMINDERS` / `WAIVREMIND#…`. */
 type WaiverReminderItem = {
@@ -36,17 +36,17 @@ type WaiverReminderItem = {
 const sendReminder = async (row: WaiverReminderItem): Promise<void> => {
   const waiver = await findWaiver(row.teamId, row.waiverId);
   if (waiver === undefined || waiver.archived || waiver.dueDate !== row.dueDate) return;
-  const [first, ...rest] = await outstandingSignerIds(waiver);
-  if (first === undefined) return;
-  await enqueueFanout({
-    type: 'waiver_reminder',
-    teamId: waiver.teamId,
-    waiverId: waiver.waiverId,
-    title: waiver.title.slice(0, 200),
-    dueDate: row.dueDate,
-    kind: row.kind,
-    userIds: [first, ...rest],
-  });
+  for (const group of await outstandingSigners(waiver)) {
+    await enqueueFanout({
+      type: 'waiver_reminder',
+      teamId: waiver.teamId,
+      waiverId: waiver.waiverId,
+      title: waiver.title.slice(0, 200),
+      dueDate: row.dueDate,
+      kind: row.kind,
+      ...group,
+    });
+  }
 };
 
 /**

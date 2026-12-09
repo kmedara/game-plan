@@ -23,6 +23,14 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js/min';
 /** Age at which an account is treated as an adult. */
 const ADULT_AGE_YEARS = 18;
 
+/**
+ * Youngest age that may create an account on their own.
+ *
+ * US law (COPPA) needs verifiable parental consent before collecting a child's
+ * information under 13, so younger children cannot sign themselves up.
+ */
+export const MIN_SELF_SIGNUP_AGE_YEARS = 13;
+
 /** ISO calendar date pattern (`YYYY-MM-DD`). */
 const BIRTHDAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
@@ -69,6 +77,27 @@ export const accountKindFromBirthday = (
 
   const eighteenthUtc = Date.UTC(year + ADULT_AGE_YEARS, month - 1, day);
   return todayUtc < eighteenthUtc ? 'minor' : 'adult';
+};
+
+/**
+ * Returns whether a birthday is too young to create an account on their own.
+ *
+ * Call after {@link accountKindFromBirthday} has accepted the date.
+ *
+ * @param birthday - ISO date string (`YYYY-MM-DD`).
+ * @param now - Clock used for the age check (defaults to the current time).
+ * @returns `true` before the 13th birthday.
+ */
+export const isUnderSelfSignupAge = (birthday: string, now: Date = new Date()): boolean => {
+  const match = BIRTHDAY_PATTERN.exec(birthday);
+  if (match === null) throw new Error('invalid_birthday');
+  const thirteenthUtc = Date.UTC(
+    Number(match[1]) + MIN_SELF_SIGNUP_AGE_YEARS,
+    Number(match[2]) - 1,
+    Number(match[3]),
+  );
+  const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return todayUtc < thirteenthUtc;
 };
 
 /**

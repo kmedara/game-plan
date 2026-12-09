@@ -167,11 +167,14 @@ describe('team-store edge cases', () => {
       type: string;
       teamName: string;
       requesterDisplayName: string;
+      userIds: string[];
     };
+    // The approvers ride on the job, so fan-out does not read the roster again.
     expect(sent).toMatchObject({
       type: 'join_requested',
       teamName: 'Hawks',
       requesterDisplayName: 'Test User',
+      userIds: [adminId],
     });
     delete process.env.FANOUT_DELIVER_URL;
     fetchMock.mockRestore();

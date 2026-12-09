@@ -3,6 +3,7 @@
  */
 
 import {
+  BatchGetCommand,
   DeleteCommand,
   GetCommand,
   PutCommand,
@@ -44,24 +45,71 @@ export const decodeCursor = (
   }
 };
 
+/** Read options shared by single-item and prefix reads. */
+export type ReadOptions = {
+  /** Strongly consistent read, for a read that must see a write just made. */
+  consistent?: boolean;
+};
+
 /**
  * Loads one item by primary key.
  *
  * @param pk - The partition key value.
  * @param sk - The sort key value.
+ * @param options - Optional strongly consistent read.
  * @returns The item, or `undefined` when it does not exist.
  */
 export const getItem = async <T extends Record<string, unknown>>(
   pk: string,
   sk: string,
+  options: ReadOptions = {},
 ): Promise<T | undefined> => {
   const result = await getDocClient().send(
     new GetCommand({
       TableName: TABLE_NAME,
       Key: { [TABLE_PK]: pk, [TABLE_SK]: sk },
+      ...(options.consistent === true ? { ConsistentRead: true } : {}),
     }),
   );
   return result.Item as T | undefined;
+};
+
+/** Keys per `BatchGetItem` call, the DynamoDB maximum. */
+const BATCH_GET_LIMIT = 100;
+
+/** Rounds of retrying unprocessed keys before giving up. */
+const BATCH_GET_ROUNDS = 5;
+
+/**
+ * Loads many items by primary key, 100 keys per call.
+ *
+ * Keys DynamoDB leaves unprocessed (throttling, response size) are retried with
+ * a short backoff. Missing items are simply absent from the result, in no
+ * particular order.
+ *
+ * @param keys - Partition and sort key of each item.
+ * @returns The items that exist.
+ * @throws `batch_get_unprocessed` when keys remain unprocessed after every round.
+ */
+export const batchGetItems = async <T extends Record<string, unknown>>(
+  keys: readonly { pk: string; sk: string }[],
+): Promise<T[]> => {
+  const items: T[] = [];
+  for (let start = 0; start < keys.length; start += BATCH_GET_LIMIT) {
+    let pending: Record<string, unknown>[] = keys
+      .slice(start, start + BATCH_GET_LIMIT)
+      .map(({ pk, sk }) => ({ [TABLE_PK]: pk, [TABLE_SK]: sk }));
+    for (let round = 0; pending.length > 0; round += 1) {
+      if (round === BATCH_GET_ROUNDS) throw new Error("batch_get_unprocessed");
+      if (round > 0) await new Promise((resolve) => setTimeout(resolve, 25 * 2 ** round));
+      const result = await getDocClient().send(
+        new BatchGetCommand({ RequestItems: { [TABLE_NAME]: { Keys: pending } } }),
+      );
+      items.push(...((result.Responses?.[TABLE_NAME] ?? []) as T[]));
+      pending = (result.UnprocessedKeys?.[TABLE_NAME]?.Keys ?? []) as Record<string, unknown>[];
+    }
+  }
+  return items;
 };
 
 /**
@@ -270,16 +318,19 @@ export const queryPartition = async <T extends Record<string, unknown>>(
  *
  * @param pk - The partition key value.
  * @param skPrefix - The sort-key prefix.
+ * @param options - Optional strongly consistent read.
  * @returns Matching items (up to the page cap).
  */
 export const queryBySkPrefix = async <T extends Record<string, unknown>>(
   pk: string,
   skPrefix: string,
+  options: ReadOptions = {},
 ): Promise<T[]> =>
   queryAll<T>({
     KeyConditionExpression: "#pk = :pk AND begins_with(#sk, :skPrefix)",
     ExpressionAttributeNames: { "#pk": TABLE_PK, "#sk": TABLE_SK },
     ExpressionAttributeValues: { ":pk": pk, ":skPrefix": skPrefix },
+    ...(options.consistent === true ? { ConsistentRead: true } : {}),
   });
 
 /**
