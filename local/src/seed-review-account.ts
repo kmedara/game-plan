@@ -24,6 +24,7 @@
  * need the team's Stripe payout account, so they are left for staff to set up.
  */
 
+import { createHash } from 'node:crypto';
 import {
   AdminCreateUserCommand,
   AdminGetUserCommand,
@@ -122,14 +123,18 @@ let accessToken = '';
 
 /** Calls the deployed API as the review account. */
 const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+  const payload = body === undefined ? '' : JSON.stringify(body);
   const response = await fetch(`${apiBase}${path}`, {
     method,
     headers: {
       'content-type': 'application/json',
       'x-refresh-delivery': 'body',
+      // CloudFront signs requests to the function URLs without hashing the body,
+      // so the caller sends the hash (as the app does in @gameplan/session).
+      'x-amz-content-sha256': createHash('sha256').update(payload).digest('hex'),
       ...(accessToken !== '' ? { authorization: `Bearer ${accessToken}` } : {}),
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body !== undefined ? { body: payload } : {}),
   });
   const text = await response.text();
   if (!response.ok) throw new Error(`${method} ${path} -> ${response.status} ${text}`);
