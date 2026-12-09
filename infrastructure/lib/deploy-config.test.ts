@@ -38,6 +38,12 @@ describe('deploy config', () => {
       logoutUrl: 'https://staging.example.com/login',
       siteHostname: 'staging.example.com',
     });
+    expect(publicUrlsFor('Production', 'Example.com.')).toEqual({
+      clientOrigin: 'https://example.com',
+      callbackUrl: 'https://example.com/api/identity/oauth/callback',
+      logoutUrl: 'https://example.com/login',
+      siteHostname: 'example.com',
+    });
     expect(siteApiBaseUrl('https://staging.example.com')).toBe('https://staging.example.com/api');
     expect(() => publicUrlsFor('staging', 'localhost')).toThrow(/HOSTED_ZONE_NAME/);
   });
@@ -60,7 +66,7 @@ describe('deploy config', () => {
 
 describe('mail DNS', () => {
   it('sends from the bare domain in production and the website host elsewhere', () => {
-    expect(mailDomainFor('production', 'Example.com.', 'production.example.com')).toBe('example.com');
+    expect(mailDomainFor('production', 'Example.com.', 'example.com')).toBe('example.com');
     expect(mailDomainFor('staging', 'example.com', 'staging.example.com')).toBe('staging.example.com');
   });
 

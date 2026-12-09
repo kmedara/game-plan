@@ -14,6 +14,7 @@ describe('ssm parameters', () => {
     const env = envFromParameters('/gameplan', [
       { name: '/gameplan/hosted-zone-id', value: 'Z0123456789ABCDEFGHIJ' },
       { name: '/gameplan/hosted-zone-name', value: 'example.com' },
+      { name: '/gameplan/hosted-zone-role-arn', value: 'arn:aws:iam::111111111111:role/gameplan-production-dns' },
       { name: '/gameplan/google-client-id', value: 'client-id' },
       { name: '/gameplan/google-client-secret', value: 'secret' },
       { name: '/gameplan/client-origin', value: 'https://app.example.com' },
@@ -23,6 +24,7 @@ describe('ssm parameters', () => {
     expect(env).toEqual({
       HOSTED_ZONE_ID: 'Z0123456789ABCDEFGHIJ',
       HOSTED_ZONE_NAME: 'example.com',
+      HOSTED_ZONE_ROLE_ARN: 'arn:aws:iam::111111111111:role/gameplan-production-dns',
       GOOGLE_CLIENT_ID: 'client-id',
       GOOGLE_CLIENT_SECRET: 'secret',
     });

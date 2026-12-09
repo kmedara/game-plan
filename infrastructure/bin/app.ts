@@ -5,8 +5,9 @@
  * Instantiates DNS, platform, API, and site stacks in the caller account and region.
  * Cognito OAuth callback/logout URLs and optional social IdP credentials come
  * from CDK context, then from process environment. In CI, `DEPLOY_ENV` and
- * `HOSTED_ZONE_NAME` choose `<environment>.<zone>`. The HTTP areas are `/api`
- * on that host. `CLIENT_ORIGIN` overrides the local website CORS default. A
+ * `HOSTED_ZONE_NAME` choose the website host: the bare zone name in production,
+ * `<environment>.<zone>` elsewhere. The HTTP areas are `/api` on that host.
+ * `HOSTED_ZONE_ROLE_ARN` is the role to assume when the zone is in another account. `CLIENT_ORIGIN` overrides the local website CORS default. A
  * hosted zone id adds the DNS stack and connects the website hostname to it.
  */
 
@@ -71,6 +72,12 @@ const social = {
 };
 
 const hostedZoneId = definedString(process.env.HOSTED_ZONE_ID);
+// Production writes into the registered domain's zone, which lives in the
+// management account. The DNS functions assume this role to change it.
+const hostedZoneRoleArn = definedString(process.env.HOSTED_ZONE_ROLE_ARN)?.trim();
+if (hostedZoneRoleArn !== undefined && !/^arn:aws[a-z-]*:iam::\d{12}:role\/[\w+=,.@/-]+$/u.test(hostedZoneRoleArn)) {
+  throw new Error('HOSTED_ZONE_ROLE_ARN must be an IAM role ARN');
+}
 const siteHostname = derived?.siteHostname ?? hostnameOf(definedString(process.env.CLIENT_ORIGIN));
 if (hostedZoneId !== undefined && siteHostname === undefined) {
   throw new Error('HOSTED_ZONE_ID requires HOSTED_ZONE_NAME and DEPLOY_ENV');
@@ -83,6 +90,7 @@ const dns =
     ? undefined
     : {
         hostedZoneId,
+        roleArn: hostedZoneRoleArn,
         siteHostname,
       };
 

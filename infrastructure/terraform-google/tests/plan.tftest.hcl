@@ -88,3 +88,17 @@ run "requires_project" {
 
   expect_failures = [var.gcp_project_id]
 }
+
+run "production_bare_domain" {
+  command = plan
+
+  variables {
+    deploy_env     = "production"
+    gcp_project_id = "gameplan-production"
+  }
+
+  assert {
+    condition     = google_apikeys_key.browser.restrictions[0].browser_key_restrictions[0].allowed_referrers == tolist(["https://example.com/*"])
+    error_message = "Production's browser key should accept the bare domain."
+  }
+}

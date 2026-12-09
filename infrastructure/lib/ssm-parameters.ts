@@ -15,6 +15,8 @@
 export const PARAMETER_ENV: Record<string, string> = {
   'hosted-zone-id': 'HOSTED_ZONE_ID',
   'hosted-zone-name': 'HOSTED_ZONE_NAME',
+  // Role in the account that owns the zone. Production writes into the registered domain's zone in the management account.
+  'hosted-zone-role-arn': 'HOSTED_ZONE_ROLE_ARN',
   'google-client-id': 'GOOGLE_CLIENT_ID',
   'google-client-secret': 'GOOGLE_CLIENT_SECRET',
   'facebook-app-id': 'FACEBOOK_APP_ID',

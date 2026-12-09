@@ -109,6 +109,33 @@ run "optional_parameters" {
   }
 }
 
+run "production_bare_domain" {
+  command = plan
+
+  variables {
+    deploy_env      = "production"
+    eas_environment = "production"
+  }
+
+  override_data {
+    target = data.aws_ssm_parameters_by_path.deploy
+    values = {
+      names  = ["/gameplan/hosted-zone-name", "/gameplan/stripe-api-key", "/gameplan/expo-token"]
+      values = ["Example.com.", "sk_live_mock", "expo-mock"]
+    }
+  }
+
+  assert {
+    condition     = local.eas_values.EXPO_PUBLIC_API_BASE_URL == "https://example.com/api"
+    error_message = "Production serves the bare domain."
+  }
+
+  assert {
+    condition     = local.eas_values.EXPO_PUBLIC_WS_BASE_URL == "wss://example.com/api/socket"
+    error_message = "Production sockets use the bare domain."
+  }
+}
+
 run "production_rejects_test_key" {
   command = plan
 

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { GamePlanPlatform } from './gameplan-stack';
 import { siteStackForTest } from './test-fixtures';
 
-const dns = { hostedZoneId: 'Z0123456789ABCDEFGHIJ', siteHostname: 'production.example.com' };
+const dns = { hostedZoneId: 'Z0123456789ABCDEFGHIJ', siteHostname: 'example.com' };
 
 const recordResources = (template: Template): Record<string, unknown>[] =>
   Object.values(template.findResources('AWS::CloudFormation::CustomResource'))
@@ -59,9 +59,9 @@ describe('mail for the domain', () => {
         new GamePlanPlatform(app, 'GamePlanPlatform', {
           // SES needs a known region for the sender ARN; deploys always set one.
           env: { account: '123456789012', region: 'us-east-1' },
-          corsOrigin: 'https://production.example.com',
-          callbackUrls: ['https://production.example.com/api/identity/oauth/callback'],
-          logoutUrls: ['https://production.example.com/login'],
+          corsOrigin: 'https://example.com',
+          callbackUrls: ['https://example.com/api/identity/oauth/callback'],
+          logoutUrls: ['https://example.com/login'],
           sesEmailDomain,
         }),
       );

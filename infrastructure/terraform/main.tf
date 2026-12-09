@@ -28,9 +28,10 @@ locals {
     trimprefix(name, "${local.ssm_prefix}/") => data.aws_ssm_parameters_by_path.deploy.values[index]
   }
 
-  # Same `<environment>.<zone>` host as `publicUrlsFor` in `lib/deploy-config.ts`.
+  # Same host as `publicUrlsFor` in `lib/deploy-config.ts`: the bare zone in
+  # production, `<environment>.<zone>` elsewhere.
   zone_name     = lower(trimsuffix(nonsensitive(lookup(local.parameters, "hosted-zone-name", "")), "."))
-  site_hostname = "${var.deploy_env}.${local.zone_name}"
+  site_hostname = var.deploy_env == "production" ? local.zone_name : "${var.deploy_env}.${local.zone_name}"
 
   # Provider credentials. Stripe key: test mode for staging, live mode for production.
   stripe_api_key = lookup(local.parameters, "stripe-api-key", "")
