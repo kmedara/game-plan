@@ -25,7 +25,7 @@ client. Keys are never shared across roles.
 | ---- | ------- | ------------ |
 | Server | `GOOGLE_MAPS_API_KEY` | Places API (New), Geocoding API, Maps Static API; no application restriction (Lambda has no fixed IP) |
 | Browser | `GOOGLE_MAPS_BROWSER_API_KEY` | Maps JavaScript API only; HTTP referrers for every origin you open, see below |
-| Android | `GOOGLE_MAPS_ANDROID_API_KEY` | Maps SDK for Android; package `com.gameplan.app` + SHA-1 |
+| Android | `GOOGLE_MAPS_ANDROID_API_KEY` | Maps SDK for Android; package `com.kmgameplan.app` + SHA-1 |
 
 ## Google Cloud setup
 
@@ -92,7 +92,7 @@ Put the Android key in the Expo app config (`android.config.googleMaps.apiKey` i
 `AndroidManifest.xml` as `com.google.android.geo.API_KEY`. The JavaScript bundle
 does not include this key; `react-native-maps` reads it from the manifest.
 
-Package name for key restriction: **`com.gameplan.app`**. Add the debug and
+Package name for key restriction: **`com.kmgameplan.app`**. Add the debug and
 release SHA-1 fingerprints from the signing certificate.
 
 ## API routes

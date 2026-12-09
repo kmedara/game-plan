@@ -6,7 +6,7 @@ How the iOS and Android apps are built, linked to the website, listed, and sent 
 
 | File | What it does |
 | --- | --- |
-| [`client/expo/app.json`](../client/expo/app.json) | Name, bundle id `com.gameplan.app`, icons, splash, photo-library text, the `gameplan` scheme. |
+| [`client/expo/app.json`](../client/expo/app.json) | Name, iOS bundle id `com.gameplan.app`, Android package `com.kmgameplan.app`, icons, splash, photo-library text, the `gameplan` scheme. |
 | [`client/expo/app.config.ts`](../client/expo/app.config.ts) | Adds the per-environment parts: invite app links for the website host, and the Android Google Maps key. |
 | [`client/expo/eas.json`](../client/expo/eas.json) | `preview` (internal install, staging) and `production` (store) builds. Build numbers are kept by EAS and go up on each production build. |
 | [`client/expo/scripts/app-links.js`](../client/expo/scripts/app-links.js) | The link host, the iOS association file, and the Android asset links. Only `/invite/*` opens the app. |
@@ -15,7 +15,7 @@ The custom-scheme links `gameplan://auth`, `gameplan://billing`, and `gameplan:/
 
 ## One-time setup
 
-1. **Accounts.** An Apple Developer Program membership and a Google Play Console account. Create the app in App Store Connect (bundle id `com.gameplan.app`) and in Play Console (package `com.gameplan.app`).
+1. **Accounts.** An Apple Developer Program membership and a Google Play Console account. Create the app in App Store Connect (bundle id `com.gameplan.app`) and in Play Console (package `com.kmgameplan.app`; `com.gameplan.app` belongs to another Play developer).
 2. **EAS environment variables.** Terraform sets these for the `preview` (staging) and `production` environments of project `gameplan` (see [`infrastructure/terraform`](../infrastructure/terraform/README.md)); do not edit them on expo.dev. Change the Parameter Store source instead; the next deploy copies it:
 
    | Variable | Value | Visibility |

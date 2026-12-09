@@ -34,7 +34,7 @@ describe('app links', () => {
   it('lists every Android signing fingerprint', () => {
     const fingerprints = fingerprintList(' aa:bb , CC:DD,, ');
     expect(fingerprints).toEqual(['AA:BB', 'CC:DD']);
-    expect(assetLinks('com.gameplan.app', fingerprints)[0]?.target.sha256_cert_fingerprints).toEqual(fingerprints);
+    expect(assetLinks('com.kmgameplan.app', fingerprints)[0]?.target.sha256_cert_fingerprints).toEqual(fingerprints);
     expect(fingerprintList(undefined)).toEqual([]);
   });
 });

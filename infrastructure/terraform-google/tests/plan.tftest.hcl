@@ -54,7 +54,7 @@ run "android" {
   }
 
   assert {
-    condition     = google_apikeys_key.android[0].restrictions[0].android_key_restrictions[0].allowed_applications[0].package_name == "com.gameplan.app"
+    condition     = google_apikeys_key.android[0].restrictions[0].android_key_restrictions[0].allowed_applications[0].package_name == "com.kmgameplan.app"
     error_message = "The Android key should be locked to the package in app.json."
   }
 

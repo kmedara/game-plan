@@ -6,7 +6,7 @@ The three Google Maps Platform keys for one environment, with their API and appl
 | --- | --- | --- | --- | --- |
 | Server | Places (New), Geocoding, Maps Static | APIs only (Lambda has no fixed IP) | `<prefix>/google-maps-api-key` | `places` Lambda, at run time |
 | Browser | Maps JavaScript | `https://<environment>.<zone>/*` plus `browser_extra_referrers` | `<prefix>/google-maps-browser-api-key` | Deploy → website build and EAS (`infrastructure/terraform/expo.tf`) |
-| Android | Maps SDK for Android | `com.gameplan.app` (from `app.json`) and each `android_cert_sha1` | `<prefix>/google-maps-android-api-key` | `expo.tf` → EAS |
+| Android | Maps SDK for Android | `com.kmgameplan.app` (from `app.json`) and each `android_cert_sha1` | `<prefix>/google-maps-android-api-key` | `expo.tf` → EAS |
 
 The Android key is created only once `android_cert_sha1` has a fingerprint, so there is never an unrestricted one.
 
