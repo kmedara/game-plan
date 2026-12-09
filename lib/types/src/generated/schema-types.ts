@@ -139,6 +139,11 @@ export type AssignRoleBody = {
   roles: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
 }
 
+export type AttachPracticeFileBody = {
+  objectKey: string;
+  fileName: string;
+}
+
 export type AuthUser = {
   userId: string;
   email?: string;
@@ -356,6 +361,10 @@ export type ConfirmRegistrationBody = {
   code: string;
 }
 
+export type CopyPracticePlanBody = {
+  entryId: string;
+}
+
 export type CreateChargeBody = {
   title: string;
   description?: string;
@@ -409,6 +418,13 @@ export type CreatePollBody = {
   options: string[];
   multiple?: boolean;
   closesAt?: string;
+}
+
+export type CreatePracticePlanBody = {
+  title: string;
+  durationMinutes?: number;
+  notes?: string;
+  link?: string;
 }
 
 export type CreatePrivateChatBody = {
@@ -570,7 +586,9 @@ export type FanoutJob =
       eventId: string;
       title: string;
       occurrenceStartsAt?: string;
-      change: 'time' | 'location' | 'both';
+      change: 'time' | 'location' | 'both' | 'canceled';
+      startsAt?: string;
+      location?: string;
       /**
        * @minItems 1
        */
@@ -657,6 +675,10 @@ export type FanoutJob =
       dueDate: string;
       kind: 'upcoming' | 'due' | 'overdue';
       /**
+       * @maxItems 20
+       */
+      memberNames?: string[];
+      /**
        * @minItems 1
        */
       userIds: [string, ...string[]];
@@ -669,6 +691,10 @@ export type FanoutJob =
       title: string;
       dueDate: string;
       kind: 'upcoming' | 'due' | 'overdue';
+      /**
+       * @maxItems 20
+       */
+      memberNames?: string[];
       /**
        * @minItems 1
        */
@@ -1075,7 +1101,7 @@ export type OccurrenceTarget = {
 export type OrgAnnouncementBody = {
   body: string;
   /**
-   * @maxItems 200
+   * @maxItems 50
    */
   teamIds?: string[];
 }
@@ -1083,6 +1109,89 @@ export type OrgAnnouncementBody = {
 export type OrgCheckoutBody = {
   interval: 'month' | 'year';
   returnTo?: 'app' | 'web';
+}
+
+export type OrgDashboardGame = {
+  teamId: string;
+  teamName: string;
+  eventId: string;
+  title: string;
+  startsAt: string;
+  endsAt?: string;
+  location?: string;
+  opponentName?: string;
+  side?: 'home' | 'away';
+}
+
+export type OrgDashboard = {
+  orgId: string;
+  from: string;
+  to: string;
+  teams: {
+    teamId: string;
+    name: string;
+    sport?: string;
+    memberCount: number;
+    staff: {
+      userId: string;
+      displayName: string;
+      /**
+       * @minItems 1
+       */
+      roles: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
+    }[];
+    waivers: {
+      waiverId: string;
+      title: string;
+      dueDate?: string;
+      members: number;
+      missing: number;
+    }[];
+    missingSignatures: number;
+  }[];
+  games: {
+    teamId: string;
+    teamName: string;
+    eventId: string;
+    title: string;
+    startsAt: string;
+    endsAt?: string;
+    location?: string;
+    opponentName?: string;
+    side?: 'home' | 'away';
+  }[];
+  missingSignatures: number;
+}
+
+export type OrgDashboardTeam = {
+  teamId: string;
+  name: string;
+  sport?: string;
+  memberCount: number;
+  staff: {
+    userId: string;
+    displayName: string;
+    /**
+     * @minItems 1
+     */
+    roles: ['team_admin' | 'coach' | 'player' | 'parent', ...('team_admin' | 'coach' | 'player' | 'parent')[]];
+  }[];
+  waivers: {
+    waiverId: string;
+    title: string;
+    dueDate?: string;
+    members: number;
+    missing: number;
+  }[];
+  missingSignatures: number;
+}
+
+export type OrgDashboardWaiver = {
+  waiverId: string;
+  title: string;
+  dueDate?: string;
+  members: number;
+  missing: number;
 }
 
 export type OrgDetail = {
@@ -1251,6 +1360,144 @@ export type PollVoteBody = {
   optionIds: string[];
 }
 
+export type PracticeAttachmentContentType = 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+
+export type PracticeAttachmentUploadBody = {
+  contentType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+  contentLength: number;
+}
+
+export type PracticeLibraryEntry = {
+  orgId: string;
+  entryId: string;
+  title: string;
+  durationMinutes?: number;
+  notes?: string;
+  link?: string;
+  attachment?: {
+    objectKey: string;
+    fileName: string;
+    contentType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+    bytes: number;
+  };
+  teamId: string;
+  planId: string;
+  teamName?: string;
+  publishedBy: string;
+  publishedAt: string;
+}
+
+export type PracticeLibraryList = {
+  orgId?: string;
+  entries: {
+    orgId: string;
+    entryId: string;
+    title: string;
+    durationMinutes?: number;
+    notes?: string;
+    link?: string;
+    attachment?: {
+      objectKey: string;
+      fileName: string;
+      contentType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+      bytes: number;
+    };
+    teamId: string;
+    planId: string;
+    teamName?: string;
+    publishedBy: string;
+    publishedAt: string;
+  }[];
+}
+
+export type PracticePlanAttachment = {
+  objectKey: string;
+  fileName: string;
+  contentType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+  bytes: number;
+}
+
+export type PracticePlanLinkQuery = {
+  eventId: string;
+  occurrenceStartsAt: string;
+}
+
+export type PracticePlanLink = {
+  eventId: string;
+  occurrenceStartsAt: string;
+  plan?: {
+    teamId: string;
+    planId: string;
+    title: string;
+    durationMinutes?: number;
+    notes?: string;
+    link?: string;
+    attachment?: {
+      objectKey: string;
+      fileName: string;
+      contentType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+      bytes: number;
+    };
+    source?: {
+      orgId: string;
+      entryId: string;
+    };
+    createdBy: string;
+    createdAt: string;
+    updatedBy: string;
+    updatedAt: string;
+  };
+}
+
+export type PracticePlanList = {
+  teamId: string;
+  plans: {
+    teamId: string;
+    planId: string;
+    title: string;
+    durationMinutes?: number;
+    notes?: string;
+    link?: string;
+    attachment?: {
+      objectKey: string;
+      fileName: string;
+      contentType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+      bytes: number;
+    };
+    source?: {
+      orgId: string;
+      entryId: string;
+    };
+    createdBy: string;
+    createdAt: string;
+    updatedBy: string;
+    updatedAt: string;
+  }[];
+}
+
+export type PracticePlan = {
+  teamId: string;
+  planId: string;
+  title: string;
+  durationMinutes?: number;
+  notes?: string;
+  link?: string;
+  attachment?: {
+    objectKey: string;
+    fileName: string;
+    contentType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+    bytes: number;
+  };
+  source?: {
+    orgId: string;
+    entryId: string;
+  };
+  createdBy: string;
+  createdAt: string;
+  updatedBy: string;
+  updatedAt: string;
+}
+
 export type Preferences = {
   reminderEveningHour: (17 | 18 | 19 | 20 | 21) | null;
   reminderLeadMinutes: (15 | 30 | 60 | 120) | null;
@@ -1282,6 +1529,17 @@ export type PresignUploadResponse = {
 
 export type ProposeFixtureBody = {
   teamId: string;
+}
+
+export type PublishPracticePlanBody = {
+  teamId: string;
+  planId: string;
+}
+
+export type PutPracticePlanLinkBody = {
+  eventId: string;
+  occurrenceStartsAt: string;
+  planId: string | null;
 }
 
 export type PutSignupsBody = {
@@ -1343,6 +1601,7 @@ export type RolePermissionsResponse = {
       | 'create_team_channels'
       | 'manage_payments'
       | 'manage_waivers'
+      | 'manage_practice_plans'
       | 'manage_billing'
       | 'view_medical_info'
     )[];
@@ -1361,6 +1620,7 @@ export type RolePermissions = {
     | 'create_team_channels'
     | 'manage_payments'
     | 'manage_waivers'
+    | 'manage_practice_plans'
     | 'manage_billing'
     | 'view_medical_info'
   )[];
@@ -1724,7 +1984,6 @@ export type TeamOrgStatus = {
     orgId: string;
     name: string;
   }[];
-  refundedCents?: number;
 }
 
 export type TeamPermission =
@@ -1737,6 +1996,7 @@ export type TeamPermission =
   | 'create_team_channels'
   | 'manage_payments'
   | 'manage_waivers'
+  | 'manage_practice_plans'
   | 'manage_billing'
   | 'view_medical_info';
 
@@ -1834,6 +2094,13 @@ export type UpdatePositionsBody = {
   positions: string[];
 }
 
+export type UpdatePracticePlanBody = {
+  title?: string;
+  durationMinutes?: number | null;
+  notes?: string | null;
+  link?: string | null;
+}
+
 export type UpdatePreferencesBody = {
   reminderEveningHour?: (17 | 18 | 19 | 20 | 21) | null;
   reminderLeadMinutes?: (15 | 30 | 60 | 120) | null;
@@ -1861,6 +2128,7 @@ export type UpdateRolePermissionsBody = {
         | 'create_team_channels'
         | 'manage_payments'
         | 'manage_waivers'
+        | 'manage_practice_plans'
         | 'manage_billing'
         | 'view_medical_info'
       )[];
@@ -1877,6 +2145,7 @@ export type UpdateRolePermissionsBody = {
         | 'create_team_channels'
         | 'manage_payments'
         | 'manage_waivers'
+        | 'manage_practice_plans'
         | 'manage_billing'
         | 'view_medical_info'
       )[];
@@ -2132,10 +2401,10 @@ export const RSVP_STATUSES = ["going", "not_going", "maybe"] as const;
 
 export const TEAM_ROLES = ["team_admin", "coach", "player", "parent"] as const;
 
-export const TEAM_PERMISSIONS = ["manage_permissions", "manage_team_settings", "invite_members", "approve_join_requests", "assign_roles", "manage_events", "create_team_channels", "manage_payments", "manage_waivers", "manage_billing", "view_medical_info"] as const;
+export const TEAM_PERMISSIONS = ["manage_permissions", "manage_team_settings", "invite_members", "approve_join_requests", "assign_roles", "manage_events", "create_team_channels", "manage_payments", "manage_waivers", "manage_practice_plans", "manage_billing", "view_medical_info"] as const;
 
 export const DEFAULT_ROLE_PERMISSIONS = {
-  team_admin: ["manage_permissions", "manage_team_settings", "invite_members", "approve_join_requests", "assign_roles", "manage_events", "create_team_channels", "manage_payments", "manage_waivers", "manage_billing", "view_medical_info"],
+  team_admin: ["manage_permissions", "manage_team_settings", "invite_members", "approve_join_requests", "assign_roles", "manage_events", "create_team_channels", "manage_payments", "manage_waivers", "manage_practice_plans", "manage_billing", "view_medical_info"],
   coach: ["view_medical_info"],
   parent: [],
   player: [],
@@ -2189,7 +2458,7 @@ export const MAX_POLL_OPTIONS = 10;
 
 export const ORG_INCLUDED_TEAMS = 5;
 
-export const MAX_ORG_TEAMS = 200;
+export const MAX_ORG_TEAMS = 50;
 
 export const MAX_ORG_ADMINS = 20;
 
@@ -2204,3 +2473,13 @@ export const MAX_WAIVER_BODY_CHARS = 20000;
 export const MAX_TEAM_WAIVERS = 50;
 
 export const MAX_ORG_WAIVER_TEMPLATES = 50;
+
+export const MAX_PRACTICE_PLAN_TITLE_CHARS = 120;
+
+export const MAX_PRACTICE_PLAN_NOTES_CHARS = 10000;
+
+export const MAX_PRACTICE_PLAN_MINUTES = 600;
+
+export const MAX_PRACTICE_ATTACHMENT_BYTES = 26214400;
+
+export const PRACTICE_ATTACHMENT_CONTENT_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;

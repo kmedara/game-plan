@@ -118,7 +118,7 @@ Examples:
 
 - **`places`:** No table access.
 - **`schedule`:** `TEAM#`, `REMINDERS`, carpool-related `CHAT#` / `USER#`.
-- **`fanout`:** Read delivery prefixes; may delete a specific `USER#` connection or device row when push/socket reports gone (delete scoped to known sort key in code).
+- **`fanout`:** Read and batch-read delivery prefixes; may put and delete `USER#` rows. In code that is a gone connection or device row and the `DEVICES` summary rebuild; the grant cannot narrow it to those sort keys.
 - **`payments` / webhooks:** Webhook function writes narrower prefixes than the main payments area ([`stripe.md`](stripe.md)).
 - **`identity`:** May `AdminGetUser` / `AdminDeleteUser` for signup replacement flows.
 

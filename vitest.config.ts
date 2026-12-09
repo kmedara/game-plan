@@ -38,8 +38,6 @@ export default defineConfig({
     ],
     coverage: {
       provider: 'v8',
-      // A lowercase Git Bash cwd and Windows realpath `C:` otherwise count every file twice.
-      all: process.platform !== 'win32' || /^[A-Z]:/.test(process.cwd()),
       reportsDirectory: path.join(root, 'coverage'),
       include: ['functions/**/*.ts'],
       exclude: [

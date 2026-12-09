@@ -12,7 +12,7 @@
  * A team joins only when someone who manages its billing accepts, because it
  * hands the organization's admins `team_admin` rights over the team. A team
  * paying for its own plan keeps it until the organization's plan is active,
- * then it is cancelled with the unused time refunded. Leaving a paid
+ * then it is cancelled without a refund. Leaving a paid
  * organization puts the team on the free plan.
  */
 
@@ -79,7 +79,7 @@ const del = (pk: string, sk: string) => ({ Delete: { TableName: TABLE_NAME, Key:
  * @returns Its row.
  * @throws `org_not_found`.
  */
-const requireOrg = async (orgId: string): Promise<OrgMetaItem> => {
+export const requireOrg = async (orgId: string): Promise<OrgMetaItem> => {
   const org = await getItem<OrgMetaItem>(orgPk(orgId), orgMetaSk());
   if (org === undefined) throw new Error('org_not_found');
   return org;
@@ -302,21 +302,20 @@ export const teamOrgStatus = async (teamId: string): Promise<TeamOrgStatus> => {
  * caller manages the team's billing.
  *
  * If the organization is paid, a team paying for its own plan has that
- * subscription cancelled first, with the unused time refunded, so nobody pays
- * twice; if Stripe fails the team does not join, and accepting again retries.
+ * subscription cancelled first, without a refund, so it is not billed again;
+ * if Stripe fails the team does not join, and accepting again retries.
  * If the organization is unpaid, the team keeps its own plan until it pays.
  *
  * @param input - The organization and team.
- * @returns What was refunded, in minor units.
  * @throws `invite_not_found` or `team_in_another_organization`.
  */
-export const acceptOrgInvite = async (input: { orgId: string; teamId: string }): Promise<{ refundedCents: number }> => {
+export const acceptOrgInvite = async (input: { orgId: string; teamId: string }): Promise<void> => {
   const invite = await getItem(teamPk(input.teamId), teamOrgInviteSk(input.orgId));
   if (invite === undefined) throw new Error('invite_not_found');
   if ((await orgIdOfTeam(input.teamId)) !== undefined) throw new Error('team_in_another_organization');
   // Cancel before joining, so a Stripe failure leaves the team out and accepting again retries.
   const orgPlanRow = await loadOrgPlan(input.orgId);
-  const refundedCents = orgPlanIsPaid(orgPlanRow) ? await cancelOwnTeamPlan(input.teamId) : 0;
+  if (orgPlanIsPaid(orgPlanRow)) await cancelOwnTeamPlan(input.teamId);
   const addedAt = new Date().toISOString();
   await transactWrite([
     put({ [TABLE_PK]: orgPk(input.orgId), [TABLE_SK]: orgTeamSk(input.teamId), orgId: input.orgId, teamId: input.teamId, pending: false, addedAt }),
@@ -325,7 +324,6 @@ export const acceptOrgInvite = async (input: { orgId: string; teamId: string }):
   ]);
   await copyOrgPlanToTeam(input.orgId, input.teamId, orgPlanRow);
   await syncOrgSeats(input.orgId);
-  return { refundedCents };
 };
 
 /**
