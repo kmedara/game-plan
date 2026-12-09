@@ -18,6 +18,7 @@ import {
 } from '../../lib/dynamo/index.js';
 import { enqueueFanout } from '../../lib/fanout-enqueue.js';
 import { listGuardianIds } from '../../lib/guardians.js';
+import { ReminderRecipients, type RecipientGroup } from '../../lib/reminder-recipients.js';
 import { getCharge, isOutstanding, listChargeDues } from './payments-store.js';
 
 /** Stored reminder under `PAYMENT_REMINDERS` / `PAYREMIND#…`. */
@@ -31,24 +32,25 @@ type PaymentReminderItem = {
 };
 
 /**
- * Everyone who can pay at least one outstanding due on a charge.
+ * Everyone who can pay at least one outstanding due on a charge, grouped by
+ * the children they pay for.
  *
  * @param teamId - The team.
  * @param chargeId - The charge.
- * @returns Distinct payer user ids.
+ * @returns One group per job to send.
  */
-export const outstandingPayerIds = async (teamId: string, chargeId: string): Promise<string[]> => {
+export const outstandingPayers = async (teamId: string, chargeId: string): Promise<RecipientGroup[]> => {
   const dues = (await listChargeDues(teamId, chargeId)).filter((due) => isOutstanding(due.status));
-  const payers = new Set<string>();
+  const payers = new ReminderRecipients();
   for (const due of dues) {
     const member = await getProfile(due.memberId);
     if (member === undefined) continue;
     const guardianIds = member.accountKind === 'minor' ? await listGuardianIds(due.memberId) : [];
     for (const payerId of payerIdsForDue({ userId: due.memberId, accountKind: member.accountKind, guardianIds })) {
-      payers.add(payerId);
+      payers.add(payerId, due.memberId, member.displayName);
     }
   }
-  return [...payers];
+  return payers.groups();
 };
 
 /**
@@ -59,19 +61,19 @@ export const outstandingPayerIds = async (teamId: string, chargeId: string): Pro
 const sendReminder = async (row: PaymentReminderItem): Promise<void> => {
   const charge = await getCharge(row.teamId, row.chargeId);
   if (charge === undefined) return;
-  const [first, ...rest] = await outstandingPayerIds(row.teamId, row.chargeId);
-  if (first === undefined) return;
-  await enqueueFanout({
-    type: 'dues_reminder',
-    teamId: charge.teamId,
-    chargeId: charge.chargeId,
-    title: charge.title.slice(0, 200),
-    amountCents: charge.amountCents,
-    currency: charge.currency,
-    dueDate: charge.dueDate,
-    kind: row.kind,
-    userIds: [first, ...rest],
-  });
+  for (const group of await outstandingPayers(row.teamId, row.chargeId)) {
+    await enqueueFanout({
+      type: 'dues_reminder',
+      teamId: charge.teamId,
+      chargeId: charge.chargeId,
+      title: charge.title.slice(0, 200),
+      amountCents: charge.amountCents,
+      currency: charge.currency,
+      dueDate: charge.dueDate,
+      kind: row.kind,
+      ...group,
+    });
+  }
 };
 
 /**

@@ -1,74 +1,84 @@
 /**
- * Best-effort enqueue onto the fan-out Amazon Simple Queue Service (SQS) queue.
+ * Best-effort publish onto the fan-out Amazon Simple Notification Service (SNS) topic.
  *
- * Chat and schedule write the durable row first, then notify open sockets (or
- * push) through this queue. Local day-to-day work posts to the fan-out HTTP
- * deliver route when `FANOUT_DELIVER_URL` is set and the queue URL is unset.
+ * Chat and schedule write the durable row first, then publish one job here.
+ * The topic copies it to the socket queue, and to the push queue when the job
+ * always pushes. Local day-to-day work posts to the fan-out HTTP deliver route
+ * when `FANOUT_DELIVER_URL` is set and the topic ARN is unset.
  */
 
-import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs';
+import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
 import type { FanoutJob } from '@gameplan/types';
 
-/** Lazily created SQS client shared by area Lambdas that enqueue fan-out jobs. */
-let client: SQSClient | undefined;
+/**
+ * When a job reaches registered devices.
+ *
+ * `never` is socket only. `fallback` pushes to recipients no socket reached.
+ * `always` pushes to every recipient, whether or not a socket took the event.
+ */
+export type FanoutPushMode = 'never' | 'fallback' | 'always';
+
+/** Push mode for each job type. A new type must be listed here. */
+const PUSH_MODES: Record<FanoutJob['type'], FanoutPushMode> = {
+  schedule_changed: 'never',
+  signups_changed: 'never',
+  poll_updated: 'never',
+  chat_message: 'fallback',
+  event_moved: 'fallback',
+  join_requested: 'always',
+  event_reminder: 'always',
+  dues_reminder: 'always',
+  waiver_reminder: 'always',
+  payment_received: 'always',
+};
 
 /**
- * Returns the shared SQS client, creating it on first use.
+ * Reads how a job is pushed.
  *
- * @returns The SQS client.
+ * The topic's push subscription filters on this value, so only `always` jobs
+ * reach the push queue directly.
+ *
+ * @param job - The delivery job.
+ * @returns The job type's push mode.
  */
-const getClient = (): SQSClient => {
-  client ??= new SQSClient({});
+export const fanoutPushMode = (job: FanoutJob): FanoutPushMode => PUSH_MODES[job.type];
+
+/** Lazily created SNS client shared by area Lambdas that publish fan-out jobs. */
+let client: SNSClient | undefined;
+
+/**
+ * Returns the shared SNS client, creating it on first use.
+ *
+ * @returns The SNS client.
+ */
+const getClient = (): SNSClient => {
+  client ??= new SNSClient({});
   return client;
 };
 
 /**
  * Resets the cached client (tests only).
  */
-export const resetFanoutSqsClient = (): void => {
+export const resetFanoutSnsClient = (): void => {
   client = undefined;
 };
 
-/** Options for one fan-out enqueue. */
-export type FanoutEnqueueOptions = {
-  /**
-   * Seconds before the message becomes visible.
-   *
-   * Used when a throttled slice is put back on the queue. The local deliver
-   * URL has no delay; that path posts immediately.
-   */
-  delaySeconds?: number;
-};
-
 /**
- * Clamps a queue delay to the range Amazon Simple Queue Service accepts.
- *
- * @param value - Requested delay in seconds.
- * @returns An integer from 1 to 900, or `undefined` when no delay applies.
- */
-const delaySeconds = (value: number | undefined): number | undefined => {
-  if (value === undefined || !Number.isFinite(value) || value <= 0) return undefined;
-  return Math.min(900, Math.floor(value));
-};
-
-/**
- * Enqueues a fan-out job when a queue URL or local deliver URL is configured.
+ * Publishes a fan-out job when a topic ARN or local deliver URL is configured.
  *
  * @param job - The delivery job body.
- * @param options - Optional queue delay for a throttle retry.
  */
-export const enqueueFanout = async (
-  job: FanoutJob,
-  options?: FanoutEnqueueOptions,
-): Promise<void> => {
-  const queueUrl = process.env.FANOUT_QUEUE_URL;
-  if (queueUrl !== undefined && queueUrl.length > 0) {
-    const delay = delaySeconds(options?.delaySeconds);
+export const enqueueFanout = async (job: FanoutJob): Promise<void> => {
+  const topicArn = process.env.FANOUT_TOPIC_ARN;
+  if (topicArn !== undefined && topicArn.length > 0) {
     await getClient().send(
-      new SendMessageCommand({
-        QueueUrl: queueUrl,
-        MessageBody: JSON.stringify(job),
-        ...(delay !== undefined ? { DelaySeconds: delay } : {}),
+      new PublishCommand({
+        TopicArn: topicArn,
+        Message: JSON.stringify(job),
+        MessageAttributes: {
+          type: { DataType: 'String', StringValue: job.type },
+          pushMode: { DataType: 'String', StringValue: fanoutPushMode(job) },
+        },
       }),
     );
     return;

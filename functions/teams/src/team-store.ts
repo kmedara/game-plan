@@ -52,6 +52,7 @@ import {
 } from "../../lib/roster-names.js";
 import { refreshTeamFixtureChats } from "../../lib/fixture-chat.js";
 import { enqueueFanout } from "../../lib/fanout-enqueue.js";
+import { joinRequestApproverIds } from "../../lib/join-approvers.js";
 import { TABLE_NAME } from "../../lib/names.js";
 import {
   loadRolePermissionMatrix,
@@ -990,13 +991,18 @@ export const createJoinRequest = async (
 
   const profile = await getProfile(userId);
   const requesterDisplayName = profile?.displayName?.trim() || "Someone";
-  await enqueueFanout({
-    type: "join_requested",
-    teamId,
-    requestId,
-    teamName: team.name.slice(0, 200),
-    requesterDisplayName: requesterDisplayName.slice(0, 100),
-  });
+  // Resolved once here, so neither fan-out stage reads the roster again.
+  const [firstApprover, ...otherApprovers] = await joinRequestApproverIds(teamId);
+  if (firstApprover !== undefined) {
+    await enqueueFanout({
+      type: "join_requested",
+      teamId,
+      requestId,
+      teamName: team.name.slice(0, 200),
+      requesterDisplayName: requesterDisplayName.slice(0, 100),
+      userIds: [firstApprover, ...otherApprovers],
+    });
+  }
   return item;
 };
 

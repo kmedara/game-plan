@@ -4,7 +4,8 @@
  * Own uploads are allowed from the key prefix. A profile photo needs the
  * subject user id and a shared team. A chat attachment needs the chat id,
  * membership, and the chat's index row for the key. A team logo needs
- * membership and the key stored on that team's theme or in its album.
+ * membership and the key stored on that team's theme, in its album, or on one
+ * of its practice plans.
  */
 
 import { getProfile } from '../../lib/auth/index.js';
@@ -13,6 +14,7 @@ import type { PresignDownloadQuery } from '@gameplan/types';
 import {
   USER_TEAM_SK_PREFIX,
   albumObjectSk,
+  practiceObjectSk,
   chatAttachmentSk,
   chatMemberSk,
   chatPk,
@@ -122,6 +124,7 @@ export const assertCanDownload = async (
     );
     if (team?.theme?.logoKey === objectKey || team?.theme?.chatBackgroundKey === objectKey) return;
     if ((await getItem(teamPk(context.teamId), albumObjectSk(objectKey))) !== undefined) return;
+    if ((await getItem(teamPk(context.teamId), practiceObjectSk(objectKey))) !== undefined) return;
     throw new Error('forbidden');
   }
 

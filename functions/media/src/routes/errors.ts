@@ -25,6 +25,7 @@ export const mapMediaError = areaErrors((error) => {
     case 'video_too_long':
       return badRequest(error.message);
     case 'album_item_not_found':
+    case 'practice_plan_not_found':
       return json(404, { error: error.message });
     case 'already_in_album':
     case 'album_busy':
