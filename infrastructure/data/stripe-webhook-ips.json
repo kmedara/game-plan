@@ -1,6 +1,6 @@
 {
   "source": "https://stripe.com/files/ips/ips_webhooks.json",
-  "fetchedAt": "2026-11-09T23:15:03.214Z",
+  "fetchedAt": "2026-12-08T03:18:24.102Z",
   "cidrs": [
     "13.235.122.149/32",
     "13.235.14.237/32",
