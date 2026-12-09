@@ -7,13 +7,26 @@ import { badRequest, conflict, forbidden, json, notFound } from "../../../lib/ht
 import { withMappedErrors } from "../../../lib/pipeline.js";
 
 /**
+ * Whether Stripe refused to create a team's account because the platform is
+ * not set up for it: Connect is off, or Accounts v1 support is off (new Connect
+ * platforms have it off by default). Stripe sends no error code for either,
+ * only the message.
+ *
+ * @param error - The thrown error.
+ * @returns `true` for either refusal.
+ */
+const connectNotReady = (error: Error): boolean =>
+  (error as { type?: unknown }).type === "StripeInvalidRequestError" &&
+  (error.message.includes("signed up for Connect") || error.message.includes("feat_accounts_v1_support"));
+
+/**
  * Maps known domain errors to structured HTTP responses.
  *
  * @param error - The thrown value.
  * @returns A proxy result when the error is known, otherwise `undefined`.
  */
 export const mapPaymentsError = areaErrors((error) => {
-  switch (error.message) {
+  switch (connectNotReady(error) ? "payments_not_configured" : error.message) {
     case "charge_not_found":
     case "due_not_found":
       return notFound();

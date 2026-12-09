@@ -19,6 +19,7 @@ export const mapScheduleError = areaErrors((error) => {
     case "fixture_not_found":
     case "carpool_offer_not_found":
     case "signup_slot_not_found":
+    case "practice_plan_not_found":
       return notFound();
     case "invalid_window":
     case "window_too_large":

@@ -68,6 +68,7 @@ import {
 } from '../../lib/dynamo/index.js';
 import { reminderSchedule } from '../../lib/due-reminders.js';
 import { listChildIds, listGuardianIds } from '../../lib/guardians.js';
+import { ReminderRecipients, type RecipientGroup } from '../../lib/reminder-recipients.js';
 import { TABLE_NAME } from '../../lib/names.js';
 import { orgIdOfTeam } from '../../lib/orgs.js';
 
@@ -270,29 +271,32 @@ const scheduleReminders = async (waiver: WaiverItem, today: string): Promise<voi
 };
 
 /**
- * Everyone who can still sign a waiver for a member who has not signed its current version.
+ * Everyone who can still sign a waiver for a member who has not signed its
+ * current version, grouped by the children they sign for.
  *
  * Members with no in-app signer (a minor with no linked guardian) are left to staff.
  *
  * @param waiver - The waiver.
- * @returns Distinct signer user ids.
+ * @returns One group per job to send.
  */
-export const outstandingSignerIds = async (waiver: WaiverItem): Promise<string[]> => {
+export const outstandingSigners = async (waiver: WaiverItem): Promise<RecipientGroup[]> => {
   const [members, signatures] = await Promise.all([
     loadMembers(waiver.teamId),
     queryBySkPrefix<SignatureItem>(teamPk(waiver.teamId), waiverSignatureSkPrefix(waiver.waiverId)),
   ]);
   const latest = latestSignatures(signatures);
-  const signers = new Set<string>();
+  const signers = new ReminderRecipients();
   for (const member of members) {
     if (!mustSignWaiver(member.roles, waiver.audience)) continue;
     const signed = latest.get(`${waiver.waiverId}#${member.userId}`)?.version;
     if (waiverMemberStatus(waiver.version, signed) === 'signed') continue;
     const facts = await signerFacts(member.userId);
     if (facts === undefined) continue;
-    for (const signerId of waiverSignerIds({ userId: member.userId, ...facts })) signers.add(signerId);
+    for (const signerId of waiverSignerIds({ userId: member.userId, ...facts })) {
+      signers.add(signerId, member.userId, member.displayName);
+    }
   }
-  return [...signers];
+  return signers.groups();
 };
 
 /**

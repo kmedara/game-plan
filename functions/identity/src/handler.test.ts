@@ -257,7 +257,7 @@ describe('identity handler (in-memory)', () => {
           password,
           firstName: 'Native',
           lastName: 'User',
-          birthday: '2015-03-01',
+          birthday: '2011-03-01',
         },
         headers: { 'x-refresh-delivery': 'body' },
       }),
@@ -318,6 +318,22 @@ describe('identity handler (in-memory)', () => {
     expect(result.statusCode).toBe(400);
     expect(JSON.parse(result.body ?? '')).toEqual({ error: 'invalid_birthday' });
     birthdaySpy.mockRestore();
+  });
+
+  it('refuses to register someone under 13', async () => {
+    const result = await handler(
+      httpEvent('POST', '/identity/register', {
+        body: {
+          email: `young-${randomUUID()}@example.com`,
+          password: 'Password1',
+          firstName: 'Young',
+          lastName: 'Player',
+          birthday: `${new Date().getUTCFullYear() - 10}-01-01`,
+        },
+      }),
+    );
+    expect(result.statusCode).toBe(400);
+    expect(JSON.parse(result.body ?? '')).toEqual({ error: 'under_minimum_age' });
   });
 
   it('rejects duplicate email registration', async () => {

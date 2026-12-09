@@ -1,25 +1,25 @@
 /**
- * Unit tests for fan-out enqueue helpers.
+ * Unit tests for fan-out publish helpers.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { mockSqsSend, MockSQSClient } = vi.hoisted(() => {
-  const mockSqsSend = vi.fn();
-  const MockSQSClient = vi.fn(function () {
-    return { send: mockSqsSend };
+const { mockSnsSend, MockSNSClient } = vi.hoisted(() => {
+  const mockSnsSend = vi.fn();
+  const MockSNSClient = vi.fn(function () {
+    return { send: mockSnsSend };
   });
-  return { mockSqsSend, MockSQSClient };
+  return { mockSnsSend, MockSNSClient };
 });
 
-vi.mock('@aws-sdk/client-sqs', () => ({
-  SQSClient: MockSQSClient,
-  SendMessageCommand: vi.fn(function (input: unknown) {
+vi.mock('@aws-sdk/client-sns', () => ({
+  SNSClient: MockSNSClient,
+  PublishCommand: vi.fn(function (input: unknown) {
     return { input };
   }),
 }));
 
-const { enqueueFanout, resetFanoutSqsClient } = await import(
+const { enqueueFanout, fanoutPushMode, resetFanoutSnsClient } = await import(
   './fanout-enqueue.js'
 );
 
@@ -29,59 +29,84 @@ const sampleJob = {
   eventId: 'e1',
 };
 
+describe('fanoutPushMode', () => {
+  it('keeps socket-only jobs off the push path', () => {
+    expect(fanoutPushMode(sampleJob)).toBe('never');
+  });
+
+  it('pushes chat messages only as a fallback', () => {
+    expect(
+      fanoutPushMode({
+        type: 'chat_message',
+        chatId: 'c1',
+        messageId: 'm1',
+        senderId: 'u1',
+        body: 'hi',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }),
+    ).toBe('fallback');
+  });
+
+  it('always pushes join requests', () => {
+    expect(
+      fanoutPushMode({
+        type: 'join_requested',
+        teamId: 't1',
+        requestId: 'r1',
+        teamName: 'Hawks',
+        requesterDisplayName: 'Ada',
+      }),
+    ).toBe('always');
+  });
+});
+
 describe('enqueueFanout', () => {
   const envBackup = { ...process.env };
 
   beforeEach(() => {
-    resetFanoutSqsClient();
-    MockSQSClient.mockClear();
-    mockSqsSend.mockReset();
+    resetFanoutSnsClient();
+    MockSNSClient.mockClear();
+    mockSnsSend.mockReset();
     vi.stubGlobal('fetch', vi.fn());
     process.env = { ...envBackup };
-    delete process.env.FANOUT_QUEUE_URL;
+    delete process.env.FANOUT_TOPIC_ARN;
     delete process.env.FANOUT_DELIVER_URL;
   });
 
   afterEach(() => {
     process.env = envBackup;
     vi.unstubAllGlobals();
-    resetFanoutSqsClient();
+    resetFanoutSnsClient();
   });
 
-  it('does nothing when neither queue nor deliver URL is configured', async () => {
+  it('does nothing when neither topic nor deliver URL is configured', async () => {
     await enqueueFanout(sampleJob);
 
-    expect(MockSQSClient).not.toHaveBeenCalled();
-    expect(mockSqsSend).not.toHaveBeenCalled();
+    expect(MockSNSClient).not.toHaveBeenCalled();
+    expect(mockSnsSend).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('sends a message when FANOUT_QUEUE_URL is set', async () => {
-    process.env.FANOUT_QUEUE_URL = 'https://sqs.example/queue';
-    mockSqsSend.mockResolvedValueOnce({});
+  it('publishes with type and push-mode attributes when FANOUT_TOPIC_ARN is set', async () => {
+    process.env.FANOUT_TOPIC_ARN = 'arn:aws:sns:us-east-1:123:gameplan-fanout';
+    mockSnsSend.mockResolvedValueOnce({});
 
     await enqueueFanout(sampleJob);
 
-    expect(MockSQSClient).toHaveBeenCalledOnce();
-    expect(mockSqsSend).toHaveBeenCalledOnce();
-    expect(mockSqsSend.mock.calls[0][0].input).toMatchObject({
-      QueueUrl: 'https://sqs.example/queue',
-      MessageBody: JSON.stringify(sampleJob),
+    expect(MockSNSClient).toHaveBeenCalledOnce();
+    expect(mockSnsSend).toHaveBeenCalledOnce();
+    expect(mockSnsSend.mock.calls[0][0].input).toEqual({
+      TopicArn: 'arn:aws:sns:us-east-1:123:gameplan-fanout',
+      Message: JSON.stringify(sampleJob),
+      MessageAttributes: {
+        type: { DataType: 'String', StringValue: 'schedule_changed' },
+        pushMode: { DataType: 'String', StringValue: 'never' },
+      },
     });
-    expect(mockSqsSend.mock.calls[0][0].input.DelaySeconds).toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('sets DelaySeconds when a throttle retry asks for a delay', async () => {
-    process.env.FANOUT_QUEUE_URL = 'https://sqs.example/queue';
-    mockSqsSend.mockResolvedValueOnce({});
-
-    await enqueueFanout(sampleJob, { delaySeconds: 2.8 });
-
-    expect(mockSqsSend.mock.calls[0][0].input.DelaySeconds).toBe(2);
-  });
-
-  it('posts to the deliver URL when the queue URL is unset', async () => {
+  it('posts to the deliver URL when the topic ARN is unset', async () => {
     process.env.FANOUT_DELIVER_URL = 'http://localhost:9000/fanout/deliver';
     vi.mocked(fetch).mockResolvedValueOnce({ ok: true } as Response);
 
@@ -93,7 +118,7 @@ describe('enqueueFanout', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(sampleJob),
     });
-    expect(MockSQSClient).not.toHaveBeenCalled();
+    expect(MockSNSClient).not.toHaveBeenCalled();
   });
 
   it('throws when the deliver URL returns a non-success status', async () => {
@@ -105,14 +130,14 @@ describe('enqueueFanout', () => {
     );
   });
 
-  it('creates a fresh SQS client after resetFanoutSqsClient', async () => {
-    process.env.FANOUT_QUEUE_URL = 'https://sqs.example/queue';
-    mockSqsSend.mockResolvedValue({});
+  it('creates a fresh SNS client after resetFanoutSnsClient', async () => {
+    process.env.FANOUT_TOPIC_ARN = 'arn:aws:sns:us-east-1:123:gameplan-fanout';
+    mockSnsSend.mockResolvedValue({});
 
     await enqueueFanout(sampleJob);
-    resetFanoutSqsClient();
+    resetFanoutSnsClient();
     await enqueueFanout(sampleJob);
 
-    expect(MockSQSClient).toHaveBeenCalledTimes(2);
+    expect(MockSNSClient).toHaveBeenCalledTimes(2);
   });
 });

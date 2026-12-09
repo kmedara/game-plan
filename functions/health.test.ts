@@ -61,8 +61,13 @@ describe('socket and fanout events', () => {
   });
 
   it('acknowledges an empty fan-out batch', async () => {
-    const event = { Records: [{ eventSource: 'aws:sqs', body: '{}', messageId: 'm1' }] } as SQSEvent;
+    const queueArn = 'arn:aws:sqs:us-east-1:123:gameplan-fanout-socket';
+    process.env.FANOUT_SOCKET_QUEUE_ARN = queueArn;
+    const event = {
+      Records: [{ eventSource: 'aws:sqs', eventSourceARN: queueArn, body: '{}', messageId: 'm1' }],
+    } as SQSEvent;
     const result = await fanout(event);
+    delete process.env.FANOUT_SOCKET_QUEUE_ARN;
     expect(result).toEqual({ batchItemFailures: [] });
   });
 });
