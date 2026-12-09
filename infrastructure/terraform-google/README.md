@@ -21,7 +21,7 @@ It is separate from `infrastructure/terraform` because the deploy loads the brow
    bash infrastructure/terraform-google/scripts/github-oidc.sh
    ```
 
-   It creates a workload identity pool that trusts only this repository's `staging` and `production` environments, and a `gameplan-maps-keys` service account that can turn on APIs and manage API keys and nothing else. Set the two repository variables it prints: `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT`.
+   It creates a workload identity pool that trusts only this repository's `staging` and `production` environments, and a `gameplan-maps-keys` service account that can turn on APIs, manage API keys, and read the project (`roles/browser`, which Terraform needs to refresh state), and nothing else. Set the two repository variables it prints: `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT`.
 3. On the deploy role (`AWS_ROLE_ARN`), beyond what [`infrastructure/terraform`](../terraform/README.md) already needs: `ssm:GetParameter` on `<prefix>/hosted-zone-name`, and `cloudformation:DescribeStacks` on `GamePlanPlatform` for the state bucket name.
 4. For Android, once the app is on Play: Play Console → App integrity → App signing, then add the **SHA-1** of the app signing key and of the upload key to `android_cert_sha1`. These are not the SHA-256 values in the `ANDROID_CERT_SHA256` GitHub variable.
 
