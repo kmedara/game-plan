@@ -13,6 +13,21 @@ import { useApp } from '@/src/state';
 import { colors } from '@/src/theme';
 import { ErrorText } from '@/src/ui';
 
+/** Most seats one driver can offer; the API rejects more. */
+const MAX_SEATS = 8;
+/** Seat counts always shown as quick picks. */
+const QUICK_SEATS = [1, 2, 3, 4];
+
+/** The quick picks, plus the current offer when it is above them. */
+export const seatChoices = (current: number | undefined): number[] =>
+  current !== undefined && current > QUICK_SEATS.length ? [...QUICK_SEATS, current] : QUICK_SEATS;
+
+/** What the plus button sets: one past the current offer or the last quick pick, until the cap. */
+export const nextSeats = (current: number | undefined): number | undefined => {
+  const next = Math.max(current ?? 0, QUICK_SEATS.length) + 1;
+  return next <= MAX_SEATS ? next : undefined;
+};
+
 export const CarpoolSection = ({
   item,
   teamId,
@@ -102,12 +117,13 @@ export const CarpoolSection = ({
       })}
       <Text className="mb-1 text-muted">{t('schedule.offerSeats')}</Text>
       <View className="mb-2 flex-row flex-wrap">
-        {[1, 2, 3, 4, 5, 6, 7, 8].map((seats) => {
+        {seatChoices(mine?.seats).map((seats) => {
           const selected = mine?.seats === seats;
           return (
             <Pressable
               key={seats}
               accessibilityRole="button"
+              accessibilityState={{ selected }}
               className="mb-2 mr-2 h-10 w-10 items-center justify-center rounded-full border"
               style={{
                 borderColor: selected ? brand.primary : colors.line,
@@ -119,6 +135,20 @@ export const CarpoolSection = ({
             </Pressable>
           );
         })}
+        {nextSeats(mine?.seats) !== undefined ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('schedule.moreSeats')}
+            className="mb-2 mr-2 h-10 w-10 items-center justify-center rounded-full border"
+            style={{ borderColor: colors.line, backgroundColor: colors.paper }}
+            onPress={() => {
+              const next = nextSeats(mine?.seats);
+              if (next !== undefined) saveSeats(next);
+            }}
+          >
+            <Text style={{ color: colors.ink }}>+</Text>
+          </Pressable>
+        ) : null}
       </View>
       {mine !== undefined ? (
         <Pressable accessibilityRole="button" className="mb-2 self-start" onPress={() => saveSeats(0)}>
