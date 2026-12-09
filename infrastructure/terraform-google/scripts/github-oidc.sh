@@ -46,8 +46,10 @@ if ! gcloud iam service-accounts describe "${ACCOUNT_EMAIL}" --project="${PROJEC
     --display-name="GamePlan Maps keys (GitHub Actions)"
 fi
 
-# Turn on APIs, and create and restrict API keys. Nothing else in the project.
-for role in roles/serviceusage.serviceUsageAdmin roles/serviceusage.apiKeysAdmin; do
+# Turn on APIs, and create and restrict API keys. roles/browser adds only
+# resourcemanager.projects.get, which Terraform's google_project_service needs
+# to refresh state on every run after the first. Nothing else in the project.
+for role in roles/serviceusage.serviceUsageAdmin roles/serviceusage.apiKeysAdmin roles/browser; do
   gcloud projects add-iam-policy-binding "${PROJECT_ID}" --condition=None --quiet \
     --member="serviceAccount:${ACCOUNT_EMAIL}" --role="${role}" >/dev/null
 done
