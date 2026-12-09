@@ -10,7 +10,9 @@ const { mockDynamoDBClient, mockFrom, mockMiddlewareAdd } = vi.hoisted(() => {
     docClientFor: client,
     middlewareStack: { add: mockMiddlewareAdd },
   }));
-  const mockDynamoDBClient = vi.fn((config: unknown) => ({ config }));
+  const mockDynamoDBClient = vi.fn(function DynamoDBClient(config: unknown) {
+    return { config };
+  });
   return { mockDynamoDBClient, mockFrom, mockMiddlewareAdd };
 });
 
