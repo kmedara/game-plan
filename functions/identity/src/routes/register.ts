@@ -14,7 +14,7 @@ import {
   type UserProfileItem,
 } from '../../../lib/auth/index.js';
 import { badRequest, headerOf, json } from '../../../lib/http.js';
-import { accountKindFromBirthday } from '@gameplan/rules';
+import { accountKindFromBirthday, isUnderSelfSignupAge } from '@gameplan/rules';
 import { route, withBodyValidation } from '../../../lib/pipeline.js';
 import { sessionResponse, withIdentityErrors } from './session.js';
 
@@ -58,6 +58,7 @@ export const handleRegister = route(
     } catch {
       return badRequest('invalid_birthday');
     }
+    if (isUnderSelfSignupAge(body.birthday)) return badRequest('under_minimum_age');
 
     const names = {
       displayName: `${body.firstName} ${body.lastName}`,

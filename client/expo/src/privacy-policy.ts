@@ -11,7 +11,7 @@
 import type { AppLang } from './i18n';
 
 /** Date the policy last changed, shown at the top of the page. */
-export const POLICY_UPDATED = '2026-10-22';
+export const POLICY_UPDATED = '2026-12-08';
 
 /** One heading and what sits under it. */
 export type PolicySection = {
@@ -93,7 +93,7 @@ const en: Policy = {
       title: 'Children and teens',
       body: [
         'GamePlan is for organized teams, and many players are under 18. An account with a birthday under 18 is a minor account. Minors cannot create teams or become team admins, and an adult can be linked as their guardian. Guardians manage a minor’s emergency info and can act for them on their teams.',
-        'GamePlan is not directed at young children. If you are a parent or guardian and believe a child has given us information without your permission, contact us and we will delete it.',
+        'GamePlan is not directed at young children, and you must be 13 or older to create an account. If you are a parent or guardian and believe a child has given us information without your permission, contact us and we will delete it.',
       ],
     },
     {
@@ -187,7 +187,7 @@ const es: Policy = {
       title: 'Niños y adolescentes',
       body: [
         'GamePlan es para equipos organizados, y muchos jugadores tienen menos de 18 años. Una cuenta con fecha de nacimiento de menos de 18 años es una cuenta de menor. Los menores no pueden crear equipos ni ser administradores, y un adulto puede vincularse como su tutor. Los tutores gestionan la información de emergencia del menor y pueden actuar por él en sus equipos.',
-        'GamePlan no está dirigido a niños pequeños. Si eres padre, madre o tutor y crees que un niño nos dio información sin tu permiso, contáctanos y la eliminaremos.',
+        'GamePlan no está dirigido a niños pequeños, y debes tener 13 años o más para crear una cuenta. Si eres padre, madre o tutor y crees que un niño nos dio información sin tu permiso, contáctanos y la eliminaremos.',
       ],
     },
     {
