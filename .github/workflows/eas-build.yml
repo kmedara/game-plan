@@ -1,6 +1,7 @@
 name: App builds
 
-# Starts EAS builds of the iOS and Android apps. The builds run on Expo's
+# Starts EAS builds of the Android app. iOS builds are off for now; restore the
+# `ios` and `all` platform choices to bring them back. The builds run on Expo's
 # servers; this job only queues them (`--no-wait`) and links them in the summary.
 # Each build reads the EAS environment Terraform fills, so run Deploy first.
 # The first build of each platform must be run by hand (docs/store-release.md).
@@ -13,7 +14,7 @@ on:
         required: true
       platform:
         type: string
-        default: all
+        default: android
       submit:
         type: boolean
         default: false
@@ -30,12 +31,10 @@ on:
         description: Platform
         type: choice
         options:
-          - all
           - android
-          - ios
-        default: all
+        default: android
       submit:
-        description: Submit to TestFlight and the Play internal track (production only)
+        description: Submit to the Play internal track (production only)
         type: boolean
         default: false
 
@@ -92,6 +91,10 @@ jobs:
         working-directory: client/expo
         run: |
           set -o pipefail
+          if [ "${PLATFORM}" != "android" ]; then
+            echo "Only Android builds are enabled for now. Got platform '${PLATFORM}'."
+            exit 1
+          fi
           args=(--profile "${PROFILE}" --platform "${PLATFORM}" --non-interactive --no-wait --json)
           if [ "${SUBMIT}" = "true" ]; then
             args+=(--auto-submit)

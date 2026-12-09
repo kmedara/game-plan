@@ -61,7 +61,7 @@ The custom-scheme links `gameplan://auth`, `gameplan://billing`, and `gameplan:/
 
 Builds run on Expo's servers. GitHub only starts them:
 
-- **Publishing a GitHub release** deploys production, then builds both apps and submits them (TestFlight, and a draft on the Play internal track).
+- **Publishing a GitHub release** deploys production, then builds the Android app and submits it as a draft on the Play internal track. iOS builds are turned off in the workflows for now; build iOS by hand with the commands below until they are turned back on.
 - **Actions → App builds** starts a build by hand: `staging` uses the `preview` profile, `production` the `production` profile, and **Submit** works for production only. Run **Deploy** for the environment first, so the build gets the current EAS variables.
 
 The run summary links each build. Both workflows use `<prefix>/expo-token`, and the deploy role needs `ssm:GetParameter` on it.
