@@ -3,14 +3,15 @@
  */
 
 import { scheduleWindowQuerySchema } from "@gameplan/schemas";
-import { requireMembership, requireUser } from "../../../lib/guards.js";
+import { requireMembershipOrGuardian, requireUser } from "../../../lib/guards.js";
 import { json } from "../../../lib/http.js";
 import { route, withQueryValidation } from "../../../lib/pipeline.js";
 import { listOccurrences } from "../schedule-store.js";
 import { withScheduleErrors } from "./errors.js";
 
 /**
- * Handles `GET /schedule/teams/:teamId?from=&to=`.
+ * Handles `GET /schedule/teams/:teamId?from=&to=`. A guardian of a child on
+ * the team may read it without joining.
  *
  * @param event - The HTTP API event.
  * @param teamId - The team id from the path.
@@ -22,7 +23,7 @@ export const handleListSchedule = route(
   withScheduleErrors(),
   requireUser(),
   withQueryValidation(scheduleWindowQuerySchema),
-  requireMembership(),
+  requireMembershipOrGuardian(),
   async ({ teamId, query }) => {
     const schedule = await listOccurrences(teamId, query.from, query.to);
     return json(200, schedule);

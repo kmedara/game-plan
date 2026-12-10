@@ -146,6 +146,8 @@ export const rsvpBodySchema = z
     eventId: z.string().min(1),
     occurrenceStartsAt: z.string().datetime(),
     status: rsvpStatusSchema,
+    /** A linked child on the team. Omitted for the caller's own answer. */
+    forUserId: z.string().min(1).optional(),
   })
   .strict();
 
@@ -154,6 +156,8 @@ export const scheduleOccurrenceRsvpSchema = z
   .object({
     userId: z.string().min(1),
     status: rsvpStatusSchema,
+    /** The guardian who gave the latest answer, when it was not the member. */
+    setBy: z.string().min(1).optional(),
   })
   .strict();
 
@@ -386,6 +390,8 @@ export const rsvpResponseSchema = z
     userId: z.string().min(1),
     status: rsvpStatusSchema,
     updatedAt: z.string().min(1),
+    /** The guardian who answered, when it was not the member. */
+    setBy: z.string().min(1).optional(),
   })
   .strict();
 

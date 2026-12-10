@@ -11,12 +11,15 @@ import { ProfilePhoto } from '@/src/ui';
 export const AttendanceRow = ({
   userId,
   name,
+  note,
   member,
   self,
   onError,
 }: {
   userId: string;
   name: string;
+  /** A short line under the name, such as who answered for a child. */
+  note?: string;
   member: TeamMember | undefined;
   self: boolean;
   onError: (message: string) => void;
@@ -25,7 +28,10 @@ export const AttendanceRow = ({
   return (
     <View className="mb-2 flex-row items-center">
       <ProfilePhoto name={name} uri={photo} size={36} />
-      <Text className="ml-3 flex-1 text-base text-ink">{name}</Text>
+      <View className="ml-3 flex-1">
+        <Text className="text-base text-ink">{name}</Text>
+        {note !== undefined ? <Text className="text-sm text-muted">{note}</Text> : null}
+      </View>
       {!self ? <ContactButtons userId={userId} phone={member?.phoneNumber} onError={onError} /> : null}
     </View>
   );

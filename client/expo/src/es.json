@@ -308,7 +308,10 @@
     "fixtureUseGame": "Usar {{title}}",
     "fixtureDecline": "Rechazar",
     "fixtureUnlink": "Desvincular",
-    "fixtureThread": "Hilo del partido"
+    "fixtureThread": "Hilo del partido",
+    "childRsvp": "Asistencia de {{name}}",
+    "answeredBy": "respondió {{name}}",
+    "answeredByYou": "respondiste tú"
   },
   "addEvent": {
     "eventType": "Tipo de evento",
@@ -627,6 +630,23 @@
     "reset": "Restablecer enlace",
     "resetDone": "Enlace restablecido. Suscríbete de nuevo con el nuevo enlace."
   },
+  "family": {
+    "title": "Familia",
+    "minorHint": "Invita a tu padre, madre o tutor con el correo de su cuenta de GamePlan. Cuando acepte, podrá responder asistencias, apuntarte, pagar cuotas y firmar exenciones por ti.",
+    "adultHint": "Tu hijo o hija te invita desde su propio perfil. Cuando aceptes, podrás responder asistencias, apuntarle, pagar cuotas y firmar exenciones por él o ella.",
+    "invitedYou": "{{name}} te pidió que seas su padre, madre o tutor.",
+    "accept": "Aceptar",
+    "decline": "Rechazar",
+    "yourChild": "Tu hijo o hija",
+    "yourGuardian": "Padre, madre o tutor",
+    "remove": "Quitar",
+    "removeConfirm": "Toca otra vez para quitar",
+    "waiting": "Esperando que acepte",
+    "withdraw": "Retirar",
+    "guardianEmail": "Correo del padre, madre o tutor",
+    "guardianEmailPlaceholder": "padre@ejemplo.com",
+    "invite": "Enviar invitación"
+  },
   "emergency": {
     "title": "Información de emergencia",
     "hint": "Alergias, condiciones y a quién llamar. Los entrenadores pueden verla en los equipos donde tengan permiso, y cada consulta queda registrada.",
@@ -661,7 +681,9 @@
     "leave": "Cancelar mi lugar",
     "remove": "Quitar",
     "addFirst": "Agregar voluntarios (refrigerios, anotador, conductores)",
-    "edit": "Editar voluntarios"
+    "edit": "Editar voluntarios",
+    "takeFor": "Apuntar a {{name}}",
+    "leaveFor": "Quitar a {{name}}"
   },
   "polls": {
     "button": "Encuesta",
@@ -921,6 +943,17 @@
       "storageFull": "El álbum no tiene más espacio.",
       "videoTooLarge": "Los videos pueden pesar hasta 1 GB.",
       "videoTooLong": "Los videos pueden durar hasta 10 minutos."
+    },
+    "family": {
+      "notFound": "Ninguna cuenta adulta de GamePlan usa ese correo. Pídele que se registre y vuelve a invitarle.",
+      "mustBeAdult": "Esa cuenta es de alguien menor de 18. Invita a un adulto.",
+      "alreadyLinked": "Ya está vinculado contigo.",
+      "alreadyInvited": "Ya le invitaste. Esperando que acepte.",
+      "badEmail": "Escribe un correo válido.",
+      "inviteFailed": "No se pudo enviar la invitación. Inténtalo de nuevo.",
+      "acceptFailed": "No se pudo aceptar la invitación. Inténtalo de nuevo.",
+      "declineFailed": "No se pudo cancelar la invitación. Inténtalo de nuevo.",
+      "removeFailed": "No se pudo quitar el vínculo. Inténtalo de nuevo."
     }
   }
 }

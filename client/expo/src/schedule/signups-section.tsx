@@ -8,6 +8,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { MAX_SIGNUP_CAPACITY, MAX_SIGNUP_SLOTS, type ScheduleOccurrence, type SignupSlot } from '@gameplan/types';
 import { errorMessageKey, queryError } from '@/src/errors';
+import type { Kid } from '@/src/kids-on-team';
 import { claimSignupMutation, putSignupsMutation, signupsQuery } from '@/src/queries/schedule';
 import { useApp } from '@/src/state';
 import { Button, ErrorText, Field } from '@/src/ui';
@@ -26,11 +27,14 @@ export const SignupsSection = ({
   item,
   teamId,
   userId,
+  kids = [],
   canManage,
 }: {
   item: ScheduleOccurrence;
   teamId: string;
   userId: string | undefined;
+  /** Linked children on this team, whom the caller may sign up. */
+  kids?: readonly Kid[];
   canManage: boolean;
 }) => {
   const { t } = useTranslation();
@@ -127,7 +131,7 @@ export const SignupsSection = ({
                 {slot.claims.map((claimant) => (
                   <View key={claimant.userId} className="mt-1 flex-row items-center justify-between">
                     <Text className="text-ink">{claimant.displayName ?? t('common.unknownPerson')}</Text>
-                    {canManage && claimant.userId !== userId ? (
+                    {canManage && claimant.userId !== userId && !kids.some((kid) => kid.userId === claimant.userId) ? (
                       <Pressable accessibilityRole="button" onPress={() => toggle(slot, claimant.userId)}>
                         <Text style={{ color: brand.secondary }}>{t('signups.remove')}</Text>
                       </Pressable>
@@ -141,6 +145,24 @@ export const SignupsSection = ({
                     </Text>
                   </Pressable>
                 ) : null}
+                {kids.map((kid) => {
+                  const taken = slot.claims.some((claimant) => claimant.userId === kid.userId);
+                  if (!taken && full) return null;
+                  return (
+                    <Pressable
+                      key={kid.userId}
+                      accessibilityRole="button"
+                      className="mt-2"
+                      onPress={() => toggle(slot, kid.userId)}
+                    >
+                      <Text className="font-semibold" style={{ color: brand.secondary }}>
+                        {taken
+                          ? t('signups.leaveFor', { name: kid.displayName })
+                          : t('signups.takeFor', { name: kid.displayName })}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             );
           })}

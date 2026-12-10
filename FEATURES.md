@@ -35,6 +35,7 @@ Staff powers come from the team's permission matrix. A team admin can give any p
 | Recurring series on the team's local time, with single-date edits and cancellations | 🛠️ | ✅ | ✅ | — | Free |
 | Venue search and maps | 🛠️ | ✅ | ✅ | — | Free |
 | RSVPs (going, maybe, not going) | ✅ | ✅ | ✅ | — | Free |
+| Guardians RSVP and take volunteer slots for a child; the list shows who answered | — | ✅ | ✅ | — | Free |
 | Game lineups | 🛠️ | ✅ | ✅ | — | Free |
 | Carpools: offer seats, claim seats, carpool chat | ✅ | ✅ | ✅ | — | Free |
 | Volunteer sign-ups ("Snacks, 1", "Drivers, 3") | 🛠️ | ✅ | ✅ | — | Free |

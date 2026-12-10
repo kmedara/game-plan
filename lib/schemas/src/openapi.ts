@@ -25,6 +25,7 @@ import {
   sendInviteBodySchema,
   sentInviteSchema,
   teamListSchema,
+  familyTeamListSchema,
   teamSummarySchema,
   updatePositionsBodySchema,
   updateRolePermissionsBodySchema,
@@ -34,6 +35,7 @@ import {
   completeProfileBodySchema,
   createGuardianInviteBodySchema,
   guardianLinkSchema,
+  familyResponseSchema,
   confirmationRequiredSchema,
   confirmRegistrationBodySchema,
   errorBodySchema,
@@ -286,6 +288,11 @@ const AREAS: Record<string, AreaSpec> = {
         },
       },
       '/identity/guardians': {
+        get: {
+          summary: "The caller's guardians, children (with their teams), and pending guardian invites",
+          response: familyResponseSchema,
+          secured: true,
+        },
         post: {
           summary: 'Invite an adult guardian by email',
           body: createGuardianInviteBodySchema,
@@ -299,6 +306,9 @@ const AREAS: Record<string, AreaSpec> = {
           response: guardianLinkSchema,
           secured: true,
         },
+      },
+      '/identity/guardians/invites/{inviteId}': {
+        delete: { summary: 'Withdraw (minor) or decline (adult) a pending guardian invite', secured: true },
       },
       '/identity/guardians/{userId}': {
         delete: { summary: 'Remove a guardian link', secured: true },
@@ -362,6 +372,13 @@ const AREAS: Record<string, AreaSpec> = {
       '/teams': {
         get: { summary: "List the caller's teams", response: teamListSchema },
         post: { summary: 'Create a team', body: createTeamBodySchema, response: teamSummarySchema },
+      },
+      '/teams/family': {
+        get: {
+          summary: "Teams the caller's linked children are on and the caller is not, for the merged schedule",
+          response: familyTeamListSchema,
+          secured: true,
+        },
       },
       '/teams/directory': {
         get: {
@@ -558,7 +575,7 @@ const AREAS: Record<string, AreaSpec> = {
         delete: { summary: 'Cancel one date in a series', body: occurrenceTargetSchema },
       },
       '/schedule/teams/{teamId}/rsvps': {
-        put: { summary: 'Set an RSVP for one occurrence', body: rsvpBodySchema, response: rsvpResponseSchema },
+        put: { summary: 'Set an RSVP for one occurrence; a linked guardian may answer for a child on the team', body: rsvpBodySchema, response: rsvpResponseSchema },
       },
       '/schedule/teams/{teamId}/lineup': {
         get: {

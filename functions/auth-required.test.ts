@@ -39,8 +39,10 @@ const PROTECTED: Record<string, RouteCase[]> = {
     { route: 'handleDeleteAccount', method: 'DELETE', path: '/identity/me' },
     { route: 'handleSocketTicket', method: 'POST', path: '/identity/socket-ticket' },
     { route: 'handleCompleteProfile', method: 'POST', path: '/identity/profile/complete' },
+    { route: 'handleListFamily', method: 'GET', path: '/identity/guardians' },
     { route: 'handleCreateGuardianInvite', method: 'POST', path: '/identity/guardians' },
     { route: 'handleAcceptGuardianInvite', method: 'POST', path: '/identity/guardians/code-1/accept' },
+    { route: 'handleCancelGuardianInvite', method: 'DELETE', path: '/identity/guardians/invites/code-1' },
     { route: 'handleRemoveGuardianLink', method: 'DELETE', path: '/identity/guardians/user-2' },
     { route: 'handleUpdateProfile', method: 'PATCH', path: '/identity/profile' },
     { route: 'handleGetPreferences', method: 'GET', path: '/identity/me/preferences' },
@@ -52,6 +54,7 @@ const PROTECTED: Record<string, RouteCase[]> = {
   teams: [
     { route: 'handleCreateTeam', method: 'POST', path: '/teams' },
     { route: 'handleListTeams', method: 'GET', path: '/teams' },
+    { route: 'handleListFamilyTeams', method: 'GET', path: '/teams/family' },
     { route: 'handleSearchDirectory', method: 'GET', path: '/teams/directory', query: 'q=pigs' },
     { route: 'handleGetInvite', method: 'GET', path: '/teams/invite/code-1' },
     { route: 'handleAcceptInvite', method: 'POST', path: '/teams/invite/code-1/accept' },

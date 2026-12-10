@@ -5,6 +5,7 @@
 import type { HttpRoute } from '../../../lib/pipeline.js';
 import { handleCreateTeam } from './create.js';
 import { handleSearchDirectory } from './directory.js';
+import { handleListFamilyTeams } from './family.js';
 import { handleGetTeam } from './get.js';
 import {
   handleAcceptInvite,
@@ -65,6 +66,7 @@ export {
   handleGetTeam,
   handleListInvites,
   handleListJoinRequests,
+  handleListFamilyTeams,
   handleListMembers,
   handleListTeams,
   handleRejectJoinRequest,
@@ -99,6 +101,7 @@ export {
 export const httpRoutes: readonly HttpRoute[] = [
   handleCreateTeam,
   handleListTeams,
+  handleListFamilyTeams,
   handleSearchDirectory,
   handleGetInvite,
   handleAcceptInvite,

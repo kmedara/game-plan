@@ -114,6 +114,8 @@ export type RsvpItem = {
   userId: string;
   status: RsvpStatus;
   updatedAt: string;
+  /** The guardian who answered for a child. Missing when the member answered. */
+  setBy?: string;
 };
 
 /**
@@ -906,7 +908,7 @@ export const listOccurrences = async (
 
   const rsvpsByOccurrence = new Map<
     string,
-    Map<string, { userId: string; status: RsvpStatus; updatedAt: string }>
+    Map<string, { userId: string; status: RsvpStatus; updatedAt: string; setBy?: string }>
   >();
   for (const row of rsvpRows) {
     const key = `${row.eventId}\0${row.occurrenceStartsAt}`;
@@ -917,6 +919,7 @@ export const listOccurrences = async (
         userId: row.userId,
         status: row.status,
         updatedAt: row.updatedAt,
+        ...(row.setBy !== undefined ? { setBy: row.setBy } : {}),
       });
     }
     rsvpsByOccurrence.set(key, byUser);
@@ -938,10 +941,14 @@ export const listOccurrences = async (
       if (replaced.has(`${event.eventId}\0${startsAt}`)) continue;
       const endsAt = occurrenceEndsAt(event.startsAt, event.endsAt, start);
       const byUser = rsvpsByOccurrence.get(`${event.eventId}\0${startsAt}`);
-      const rsvps: Array<{ userId: string; status: RsvpStatus }> = [];
+      const rsvps: Array<{ userId: string; status: RsvpStatus; setBy?: string }> = [];
       if (byUser !== undefined) {
         for (const entry of byUser.values()) {
-          rsvps.push({ userId: entry.userId, status: entry.status });
+          rsvps.push({
+            userId: entry.userId,
+            status: entry.status,
+            ...(entry.setBy !== undefined ? { setBy: entry.setBy } : {}),
+          });
         }
       }
       const recurring = event.recurrence !== undefined || event.seriesEventId !== undefined;
@@ -979,9 +986,10 @@ export const listOccurrences = async (
 };
 
 /**
- * Upserts the caller's RSVP for one occurrence.
+ * Upserts a member's RSVP for one occurrence.
  *
- * @param input - Team, caller, event, occurrence, and status.
+ * @param input - Team, member, event, occurrence, status, and the guardian
+ *   who answered when it was not the member.
  * @returns The stored RSVP.
  */
 export const upsertRsvp = async (input: {
@@ -990,6 +998,7 @@ export const upsertRsvp = async (input: {
   eventId: string;
   occurrenceStartsAt: string;
   status: RsvpStatus;
+  setBy?: string;
 }): Promise<RsvpResponse> => {
   const { timeZone } = await requireTeam(input.teamId);
   const event = await requireEvent(input.teamId, input.eventId);
@@ -1006,6 +1015,7 @@ export const upsertRsvp = async (input: {
     userId: input.userId,
     status: input.status,
     updatedAt: now,
+    ...(input.setBy !== undefined ? { setBy: input.setBy } : {}),
   };
   await putItem(item);
   // Drop pre-eventId rows that collided across same-time events.
@@ -1017,6 +1027,7 @@ export const upsertRsvp = async (input: {
     userId: input.userId,
     status: input.status,
     updatedAt: now,
+    ...(input.setBy !== undefined ? { setBy: input.setBy } : {}),
   };
 };
 

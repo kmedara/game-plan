@@ -31,6 +31,9 @@ import type {
   PollTally,
   PutSignupsBody,
   SignupsResponse,
+  FamilyResponse,
+  FamilyTeamList,
+  GuardianLink,
   MedicalInfo,
   MedicalInfoBody,
   MedicalPeople,
@@ -249,6 +252,26 @@ export class ApiClient {
     return this.request('PUT', `/identity/medical/${userId}`, body);
   }
 
+  async getFamily(): Promise<FamilyResponse> {
+    return this.request('GET', '/identity/guardians');
+  }
+
+  async inviteGuardian(email: string): Promise<GuardianLink> {
+    return this.request('POST', '/identity/guardians', { email });
+  }
+
+  async acceptGuardianInvite(inviteId: string): Promise<GuardianLink> {
+    return this.request('POST', `/identity/guardians/${encodeURIComponent(inviteId)}/accept`);
+  }
+
+  async cancelGuardianInvite(inviteId: string): Promise<void> {
+    await this.request('DELETE', `/identity/guardians/invites/${encodeURIComponent(inviteId)}`);
+  }
+
+  async removeGuardianLink(otherUserId: string): Promise<void> {
+    await this.request('DELETE', `/identity/guardians/${encodeURIComponent(otherUserId)}`);
+  }
+
   async getMemberMedical(teamId: string, userId: string): Promise<MemberMedical> {
     return this.request('GET', `/teams/${teamId}/members/${userId}/medical`);
   }
@@ -438,6 +461,11 @@ export class ApiClient {
     }
     await this.session.logout();
     this.emit();
+  }
+
+  async listFamilyTeams(): Promise<FamilyTeamList['teams']> {
+    const data = await this.request<FamilyTeamList>('GET', '/teams/family');
+    return data.teams;
   }
 
   async listTeams(): Promise<TeamList['teams']> {
